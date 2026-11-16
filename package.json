@@ -2,7 +2,8 @@
   "name": "nextjs-postgresql-template",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "NODE_OPTIONS=--max-old-space-size=1536 next dev",
+    "dev:webpack": "NODE_OPTIONS=--max-old-space-size=1536 next dev --webpack",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
