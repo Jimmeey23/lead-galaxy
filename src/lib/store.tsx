@@ -209,14 +209,12 @@ export function usePost<T>(url: string, body: unknown, deps: unknown[]) {
   const key = JSON.stringify(body);
   useEffect(() => {
     let cancelled = false;
-    const ctrl = new AbortController();
     setLoading(true);
     // Resolve against the page origin for fetch wrappers that require absolute URLs.
     fetch(new URL(url, window.location.origin).href, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: key,
-      signal: ctrl.signal,
     })
       .then(async (r) => {
         const ct = r.headers.get("content-type") || "";
@@ -236,18 +234,14 @@ export function usePost<T>(url: string, body: unknown, deps: unknown[]) {
         }
       })
       .catch((e: Error) => {
-        // Aborts are expected on unmount / dependency change (and StrictMode double-invoke).
-        if (cancelled || e?.name === "AbortError") return;
+        if (cancelled) return;
         setError(e.message);
       })
       .finally(() => !cancelled && setLoading(false));
     return () => {
+      // No AbortController: aborting surfaced unhandled AbortErrors via fetch wrappers
+      // and blanked data. Stale responses are dropped by the cancelled flag instead.
       cancelled = true;
-      try {
-        ctrl.abort(new DOMException("Request superseded", "AbortError"));
-      } catch {
-        /* fetch wrappers may throw synchronously on abort; safe to ignore */
-      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, key, ...deps]);
