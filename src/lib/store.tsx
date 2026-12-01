@@ -235,11 +235,19 @@ export function usePost<T>(url: string, body: unknown, deps: unknown[]) {
           setError(null);
         }
       })
-      .catch((e: Error) => !cancelled && setError(e.message))
+      .catch((e: Error) => {
+        // Aborts are expected on unmount / dependency change (and StrictMode double-invoke).
+        if (cancelled || e?.name === "AbortError") return;
+        setError(e.message);
+      })
       .finally(() => !cancelled && setLoading(false));
     return () => {
       cancelled = true;
-      ctrl.abort();
+      try {
+        ctrl.abort(new DOMException("Request superseded", "AbortError"));
+      } catch {
+        /* fetch wrappers may throw synchronously on abort; safe to ignore */
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, key, ...deps]);
