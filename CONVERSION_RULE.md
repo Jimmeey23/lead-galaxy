@@ -1,6 +1,6 @@
 # Lead conversion rule
 
-Version: `member-eligible-sale-v3`
+Version: `member-eligible-sale-v5`
 
 A lead is Converted only if at least one Sales row meets all of these conditions:
 
@@ -8,7 +8,8 @@ A lead is Converted only if at least one Sales row meets all of these conditions
 2. Payment Status is Succeeded, Sec. Is Voided is not TRUE, and Payment Value is positive.
 3. Payment Date is on a calendar date on or after the lead's Created At date. Same-day purchases qualify.
 4. The purchase is not Retail or a Money Credits product.
-5. The membership/product name does not contain 2 For 1, Intro Pack, Copper & Cloves Single Class Package, or Copper + Cloves Credit. Matching ignores case and normalizes whitespace, punctuation, hyphens, `&`, and `+`.
+5. The sale is not the purchase that paid for the trial-completing visit (same membership name bought on or before that visit). Later repurchases of the same membership count.
+6. The membership/product name does not contain 2 For 1, Intro Pack, Copper & Cloves Single Class Package, or Copper + Cloves Credit. Matching ignores case and normalizes whitespace, punctuation, hyphens, `&`, and `+`.
 
 Name/category checks use Cleaned Category, Cleaned Product, Payment Item and Sec. Membership Name. At implementation, Sec. Membership Name is blank (`-`) throughout the current source, so Payment Item and Cleaned Product supply the product identity. Money-credit products are excluded; use of money credits as payment tender does not itself exclude an otherwise eligible membership purchase.
 

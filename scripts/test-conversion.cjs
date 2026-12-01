@@ -35,9 +35,15 @@ function load(file) {
     { memberId: 'm1', date: '2026-10-10', value: 100, membershipNames: ['Studio Trial Membership'] },
     { memberId: 'm1', date: '2026-10-12', value: 500, membershipNames: ['Studio Monthly'] },
   ];
-  assert.equal(first('m1', '2026-10-10', trialSales, ['studio-trial membership']).date, '2026-10-12');
-  assert.equal(first('m1', '2026-10-10', trialSales.slice(0, 1), ['Studio Trial Membership']), null);
-  assert.equal(first('m2', '2026-10-10', trialSales, ['Studio Trial Membership']), null);
+  assert.equal(first('m1', '2026-10-10', trialSales, ['studio-trial membership'], '2026-10-10').date, '2026-10-12');
+  assert.equal(first('m1', '2026-10-10', trialSales.slice(0, 1), ['Studio Trial Membership'], '2026-10-10'), null);
+  assert.equal(first('m2', '2026-10-10', trialSales, ['Studio Trial Membership'], '2026-10-10'), null);
+  const repurchase = [
+    { memberId: 'm1', date: '2026-10-10', value: 100, membershipNames: ['Studio Single Class'] },
+    { memberId: 'm1', date: '2026-11-01', value: 1800, membershipNames: ['Studio Single Class'] },
+  ];
+  assert.equal(first('m1', '2026-10-10', repurchase, ['Studio Single Class'], '2026-10-10').date, '2026-11-01', 'Later repurchase of trial membership converts');
+  assert.equal(first('m1', '2026-10-10', repurchase, ['Studio Single Class']).date, '2026-10-10', 'No trial visit date: nothing excluded');
 
   const { normalise, enrichWithCrossSheet } = load('src/lib/sheet.ts');
   const leads = normalise([
@@ -81,7 +87,10 @@ function load(file) {
     const trialAttendance = await load('src/lib/crossSheet.ts').fetchCheckinAggs();
     enrichWithCrossSheet(leads, salesMap, trialAttendance);
     assert.equal(leads[0].tried, true);
-    assert.equal(leads[0].converted, false, 'Membership used to complete the trial cannot establish conversion');
+    assert.equal(leads[0].convertedAt, '2026-10-11', 'Trial-day purchase excluded; later repurchase of same membership converts');
+    salesMap.get('m1').conversionSales = salesMap.get('m1').conversionSales.filter((s) => s.date <= '2026-10-10');
+    enrichWithCrossSheet(leads, salesMap, trialAttendance);
+    assert.equal(leads[0].converted, false, 'Purchase that paid for the trial visit cannot establish conversion');
     salesMap.get('m1').conversionSales.push({ memberId: 'm1', date: '2026-10-12', value: 500, membershipNames: ['Annual'] });
     enrichWithCrossSheet(leads, salesMap, trialAttendance);
     assert.equal(leads[0].convertedAt, '2026-10-12', 'A different eligible membership can establish conversion');

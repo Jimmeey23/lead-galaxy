@@ -325,7 +325,7 @@ export function enrichWithCrossSheet(
       ? memberCheckins.checkedInDates.filter((date) => date >= l.createdAt!).sort()[0] : undefined;
     const trialMembershipNames = memberCheckins?.checkedInMemberships
       ?.filter((visit) => visit.date === visitDate).flatMap((visit) => visit.names) ?? [];
-    const qualifying = firstConversionSale(l.memberId, l.createdAt, memberSales?.conversionSales ?? [], trialMembershipNames);
+    const qualifying = firstConversionSale(l.memberId, l.createdAt, memberSales?.conversionSales ?? [], trialMembershipNames, visitDate ?? null);
     l.converted = !!qualifying;
     l.conversionStatus = qualifying ? "Converted" : "Not Converted";
     l.convertedAt = qualifying?.date ?? null;
