@@ -108,7 +108,7 @@ export function SettingsModule({ a, onRefresh }: { a: Analytics; onRefresh: () =
             <Select value={theme} onChange={(v) => setTheme(v as "light" | "dark")} options={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
           </div>
           <p className="text-faint">Filters, saved views, theme and refresh cadence persist in this browser.</p>
-          <Button variant="outline" size="sm" onClick={() => window.print()}><Printer size={13} /> Print / export dashboard as PDF</Button>
+          <Button variant="outline" size="sm" onClick={() => window.print()}><Printer size={13} /> Print page (use the PDF button in the top bar to download)</Button>
         </div>
       </Card>
 

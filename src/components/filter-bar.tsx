@@ -6,6 +6,7 @@ import {
   Filter,
   Moon,
   RefreshCw,
+  FileDown,
   RotateCcw,
   Save,
   Search,
@@ -432,6 +433,8 @@ export function TopBar({
   filteredRows,
   totalRows,
   onRefresh,
+  onDownloadPdf,
+  exportingPdf,
   refreshing,
 }: {
   title: string;
@@ -441,6 +444,8 @@ export function TopBar({
   filteredRows: number;
   totalRows: number;
   onRefresh: () => void;
+  onDownloadPdf?: () => void;
+  exportingPdf?: boolean;
   refreshing: boolean;
 }) {
   const { filters, patch, theme, setTheme } = useApp();
@@ -481,6 +486,12 @@ export function TopBar({
               </span>
             )}
           </Button>
+          {onDownloadPdf && (
+            <Button variant="outline" onClick={onDownloadPdf} disabled={exportingPdf} title="Download this view as PDF">
+              <FileDown size={14} className={exportingPdf ? "animate-pulse" : ""} />
+              <span className="hidden text-[11.5px] lg:inline">{exportingPdf ? "Exporting…" : "PDF"}</span>
+            </Button>
+          )}
           <Button variant="outline" onClick={onRefresh} title={`Last sync: ${fmtDateTime(syncedAt)}`}>
             <RefreshCw size={14} className={refreshing ? "animate-spin" : ""} />
             <span className="hidden text-[11.5px] lg:inline">{fmtDateTime(syncedAt)}</span>

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
   Activity,
   BarChart3,
@@ -62,6 +62,20 @@ function Shell() {
   const [module, setModule] = useState("overview");
   const [collapsed, setCollapsed] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const downloadPdf = async () => {
+    if (!contentRef.current || exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      const { downloadElementAsPdf } = await import("@/lib/pdf-export");
+      await downloadElementAsPdf(contentRef.current, `lead-intelligence-${module}-${new Date().toISOString().slice(0, 10)}`);
+    } catch (e) {
+      alert(`PDF export failed: ${(e as Error).message ?? e}`);
+    } finally {
+      setExportingPdf(false);
+    }
+  };
   const [aiLeadId, setAiLeadId] = useState<string | null>(null);
 
   const granularity = "month";
@@ -165,6 +179,8 @@ function Shell() {
           totalRows={data?.meta.totalRows ?? 0}
           onRefresh={refresh}
           refreshing={syncing}
+          onDownloadPdf={downloadPdf}
+          exportingPdf={exportingPdf}
         />
 
         <div className="no-print flex gap-1 overflow-auto border-b px-3 py-2 md:hidden">
@@ -175,7 +191,7 @@ function Shell() {
           ))}
         </div>
 
-        <div className="p-4 md:p-6">
+        <div ref={contentRef} className="p-4 md:p-6">
           {error && <Card><EmptyState title="Unable to load the lead dataset" description={error} icon={<Database size={18} />} action={<Button variant="primary" size="sm" className="mt-3" onClick={refresh}>Retry sync</Button>} /></Card>}
           {data?.meta.error && <div role="alert" className="mb-4 rounded-xl border p-3 text-sm" style={{ color: "var(--warning)", background: "var(--warning-soft)" }}>{data.meta.error}</div>}
           {!data && loading && <Loading />}
