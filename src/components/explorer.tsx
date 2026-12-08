@@ -25,7 +25,9 @@ import { Button, Card, Chip, Drawer, EmptyState, Input, Popover, Select, Skeleto
 import { LeadDrawer } from "./lead-drawer";
 import { useApp, useCadenceConfig, usePost } from "@/lib/store";
 import { cx, fmtDate, inr, inrCompact, num, pctStr } from "@/lib/format";
-import type { Lead } from "@/lib/types";
+import { DrillCell, type DrillSpec } from "./drill";
+import { cellTip } from "@/lib/drill-metrics";
+import type { Lead, FilterState } from "@/lib/types";
 
 // local cadence helper (mirrors lib/ai but client-side for instant badges)
 // cumulative days default to the configured cadence fetched via useCadenceConfig
@@ -323,10 +325,12 @@ export function LeadExplorer() {
                   <th className="px-4 py-2.5 text-left">Group</th><th className="px-3 py-2.5 text-right">Leads</th><th className="px-3 py-2.5 text-right">Converted</th><th className="px-3 py-2.5 text-right">Conv. rate</th><th className="px-3 py-2.5 text-right">Trials</th><th className="px-3 py-2.5 text-right">Purchases</th><th className="px-3 py-2.5 text-right">Total LTV</th><th className="px-3 py-2.5 text-right">Avg LTV</th><th className="px-3 py-2.5 text-right">Visits</th>
                 </tr>
               </thead>
-              <tbody>{data.groups.map((g) => <GroupRows key={g.path} node={g} expanded={expanded} toggle={(p) => setExpanded((e) => (e.includes(p) ? e.filter((x) => x !== p) : [...e, p]))} onLead={setDetail} />)}</tbody>
+              <tbody>{data.groups.map((g) => <GroupRows key={g.path} node={g} fields={groupBy} note={Object.values(colFilters).some(Boolean) || aiFilter !== "all" ? " (column/AI filters not applied)" : ""} expanded={expanded} toggle={(p) => setExpanded((e) => (e.includes(p) ? e.filter((x) => x !== p) : [...e, p]))} onLead={setDetail} />)}</tbody>
               <tfoot><tr className="sticky bottom-0 z-10 border-t-2 font-semibold" style={{ background: "var(--surface-2)" }}>
                 <td className="px-4 py-2">Total</td>
-                <td className="num px-3 py-2 text-right">{num(data.summary.leads)}</td><td className="num px-3 py-2 text-right">{num(data.summary.converted)}</td><td className="num px-3 py-2 text-right">{pctStr(data.summary.conversionRate)}</td><td className="num px-3 py-2 text-right">{num(data.summary.trials)}</td><td className="num px-3 py-2 text-right">{num(data.summary.purchases)}</td><td className="num px-3 py-2 text-right">{inrCompact(data.summary.ltv)}</td><td className="num px-3 py-2 text-right">{inrCompact(data.summary.avgLtv)}</td><td className="num px-3 py-2 text-right">{num(data.summary.visits)}</td>
+                {([["leads", num(data.summary.leads)], ["converted", num(data.summary.converted)], ["conversionRate", pctStr(data.summary.conversionRate)], ["trials", num(data.summary.trials)], ["purchases", num(data.summary.purchases)], ["ltv", inrCompact(data.summary.ltv)], ["avgLtv", inrCompact(data.summary.avgLtv)], ["visits", num(data.summary.visits)]] as const).map(([m, t]) => (
+                  <td key={m} className="num px-3 py-2 text-right"><DrillCell spec={{ title: "All leads in view", metric: m }} tip={cellTip(m, data.summary as unknown as Record<string, number>)}>{t}</DrillCell></td>
+                ))}
               </tr></tfoot>
             </table>
           </div>
@@ -418,7 +422,7 @@ export function LeadExplorer() {
                 {ordered.map((c, i) => {
                   const totals: Record<string, string> = { ltv: inr(data.summary.ltv), visits: num(data.summary.visits), purchases: num(data.summary.purchases) };
                   const isPinned = pinned.includes(c.key);
-                  return <td key={c.key} className={cx("truncate px-3 py-2", c.align === "right" && "num text-right", isPinned && "sticky z-20")} style={{ width: w(c), maxWidth: w(c), left: isPinned ? offsets[c.key] - w(c) : undefined, background: "var(--surface-2)" }}>{totals[c.key] ?? (i === 0 ? `${num(data.total)} leads (all pages)` : "")}</td>;
+                  return <td key={c.key} className={cx("truncate px-3 py-2", c.align === "right" && "num text-right", isPinned && "sticky z-20")} style={{ width: w(c), maxWidth: w(c), left: isPinned ? offsets[c.key] - w(c) : undefined, background: "var(--surface-2)" }}>{totals[c.key] ? <DrillCell spec={{ title: "All leads in view", metric: c.key }} tip={cellTip(c.key, data.summary as unknown as Record<string, number>)}>{totals[c.key]}</DrillCell> : i === 0 ? <DrillCell spec={{ title: "All leads in view", metric: "leads" }} tip="Click for all leads in view with breakdown and comparison">{`${num(data.total)} leads (all pages)`}</DrillCell> : ""}</td>;
                 })}
               </tr></tfoot>
             </table>
@@ -443,24 +447,29 @@ export function LeadExplorer() {
   );
 }
 
-function GroupRows({ node, expanded, toggle, onLead }: { node: GroupNode; expanded: string[]; toggle: (p: string) => void; onLead: (l: Lead) => void }) {
+function GroupRows({ node, fields, note, expanded, toggle, onLead }: { node: GroupNode; fields: string[]; note: string; expanded: string[]; toggle: (p: string) => void; onLead: (l: Lead) => void }) {
   const open = expanded.includes(node.path);
+  const parts = node.path.split("||");
+  const where = Object.fromEntries(parts.map((v, i) => [fields[i], [v]])) as Partial<FilterState>;
+  const sp = (metric: string): DrillSpec => ({ title: parts.join(" › ") + note, where, metric });
+  const S = node.summary as unknown as Record<string, number>;
+  const c = (metric: string, text: React.ReactNode) => <DrillCell spec={sp(metric)} tip={cellTip(metric, S)}>{text}</DrillCell>;
   return (
     <>
       <tr className="border-t hover:bg-[var(--surface-2)]">
         <td className="px-4 py-2" style={{ paddingLeft: 16 + node.depth * 20 }}>
           <button className="flex items-center gap-1.5 text-left font-medium" onClick={() => toggle(node.path)}>{open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}<span className="truncate">{node.label}</span><span className="text-faint text-[11px]">({node.field})</span></button>
         </td>
-        <td className="num px-3 py-2 text-right font-semibold">{num(node.summary.leads)}</td>
-        <td className="num px-3 py-2 text-right">{num(node.summary.converted)}</td>
-        <td className="num px-3 py-2 text-right" style={{ color: node.summary.conversionRate > 20 ? "var(--positive)" : undefined }}>{pctStr(node.summary.conversionRate)}</td>
-        <td className="num px-3 py-2 text-right">{num(node.summary.trials)}</td>
-        <td className="num px-3 py-2 text-right">{num(node.summary.purchases)}</td>
-        <td className="num px-3 py-2 text-right">{inrCompact(node.summary.ltv)}</td>
-        <td className="num px-3 py-2 text-right">{inrCompact(node.summary.avgLtv)}</td>
-        <td className="num px-3 py-2 text-right">{num(node.summary.visits)}</td>
+        <td className="num px-3 py-2 text-right font-semibold">{c("leads", num(node.summary.leads))}</td>
+        <td className="num px-3 py-2 text-right">{c("converted", num(node.summary.converted))}</td>
+        <td className="num px-3 py-2 text-right" style={{ color: node.summary.conversionRate > 20 ? "var(--positive)" : undefined }}>{c("conversionRate", pctStr(node.summary.conversionRate))}</td>
+        <td className="num px-3 py-2 text-right">{c("trials", num(node.summary.trials))}</td>
+        <td className="num px-3 py-2 text-right">{c("purchases", num(node.summary.purchases))}</td>
+        <td className="num px-3 py-2 text-right">{c("ltv", inrCompact(node.summary.ltv))}</td>
+        <td className="num px-3 py-2 text-right">{c("avgLtv", inrCompact(node.summary.avgLtv))}</td>
+        <td className="num px-3 py-2 text-right">{c("visits", num(node.summary.visits))}</td>
       </tr>
-      {open && node.children?.map((c) => <GroupRows key={c.path} node={c} expanded={expanded} toggle={toggle} onLead={onLead} />)}
+      {open && node.children?.map((ch) => <GroupRows key={ch.path} node={ch} fields={fields} note={note} expanded={expanded} toggle={toggle} onLead={onLead} />)}
       {open && node.leads && (
         <tr><td colSpan={9} className="px-4 py-2" style={{ background: "var(--surface-2)" }}>
           <div className="max-h-72 overflow-auto rounded-xl border" style={{ background: "var(--surface)" }}>

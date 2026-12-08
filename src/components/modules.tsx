@@ -26,6 +26,8 @@ import { BarRank, DonutChart, PALETTE, ScatterPlot, TrendChart } from "./charts"
 import { cx, days, inr, inrCompact, num, pctStr } from "@/lib/format";
 import type { GroupRow, Insight, Kpis } from "@/lib/metrics";
 import { totalGroupRow } from "@/lib/metrics";
+import { cellTip } from "@/lib/drill-metrics";
+import { DrillCell, type DrillFn, type DrillSpec } from "./drill";
 import { PeriodTables } from "./period-tables";
 import { AdCreativeTable, ReconciliationPanel, StudioStageTable } from "./report";
 import type { FilterState, CrossSheetMeta } from "@/lib/types";
@@ -71,6 +73,8 @@ export function Loading() {
 }
 
 /* --------------------------- shared group table --------------------------- */
+const openLead = (id: string) => window.dispatchEvent(new CustomEvent("openLeadId", { detail: id }));
+
 const METRIC_COLS: { key: keyof GroupRow; label: string; fmt: (v: number | null) => string }[] = [
   { key: "leads", label: "Leads", fmt: (v) => num(v) },
   { key: "converted", label: "Converted", fmt: (v) => num(v) },
@@ -90,13 +94,14 @@ const METRIC_COLS: { key: keyof GroupRow; label: string; fmt: (v: number | null)
 export function GroupTable({
   rows,
   dimension,
-  onDrill,
+  field,
   limit = 40,
   minLeads = 0,
 }: {
   rows: GroupRow[];
   dimension: string;
-  onDrill?: (key: string) => void;
+  /** FilterState key the rows are grouped by; enables cell drilldown. */
+  field?: string;
   limit?: number;
   minLeads?: number;
 }) {
@@ -111,6 +116,11 @@ export function GroupTable({
   );
   const maxLeads = Math.max(1, ...data.map((d) => d.leads));
   const total = useMemo(() => totalGroupRow(rows), [rows]);
+  const spec = (key: string | null, metric: string): DrillSpec => ({
+    title: key ?? `All ${dimension.toLowerCase()} groups`,
+    where: key && field ? ({ [field]: [key] } as Partial<FilterState>) : {},
+    metric,
+  });
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -136,15 +146,15 @@ export function GroupTable({
           </thead>
           <tbody>
             {data.map((r) => (
-              <tr key={r.key} className={cx("border-t transition-colors hover:bg-[var(--surface-2)]", onDrill && "cursor-pointer")} onClick={() => onDrill?.(r.key)}>
-                <td className="min-w-[180px] px-3 py-2.5"><div className="font-medium">{r.key}</div><StatBar value={r.leads} max={maxLeads} /></td>
-                {METRIC_COLS.map((c) => <td key={String(c.key)} className="num px-3 py-2.5 text-right whitespace-nowrap">{c.fmt((r[c.key] ?? null) as number | null)}</td>)}
+              <tr key={r.key} className="border-t transition-colors hover:bg-[var(--surface-2)]">
+                <td className="min-w-[180px] px-3 py-2.5"><DrillCell className="text-left font-medium" spec={spec(r.key, "leads")} tip={`${dimension}: ${r.key} — click for leads, breakdown and comparison`}>{r.key}</DrillCell><StatBar value={r.leads} max={maxLeads} /></td>
+                {METRIC_COLS.map((c) => <td key={String(c.key)} className="num px-3 py-2.5 text-right whitespace-nowrap"><DrillCell spec={spec(r.key, String(c.key))} tip={cellTip(String(c.key), r, total)}>{c.fmt((r[c.key] ?? null) as number | null)}</DrillCell></td>)}
               </tr>
             ))}
           </tbody>
           <tfoot><tr className="sticky bottom-0 z-10 border-t-2 font-semibold" style={{ background: "var(--surface-2)" }}>
             <td className="px-3 py-2.5">Total{data.length < rows.length ? ` · all ${rows.length} groups` : ""}</td>
-            {METRIC_COLS.map((c) => <td key={String(c.key)} className="num px-3 py-2.5 text-right whitespace-nowrap">{c.fmt((total[c.key] ?? null) as number | null)}</td>)}
+            {METRIC_COLS.map((c) => <td key={String(c.key)} className="num px-3 py-2.5 text-right whitespace-nowrap"><DrillCell spec={spec(null, String(c.key))} tip={cellTip(String(c.key), total)}>{c.fmt((total[c.key] ?? null) as number | null)}</DrillCell></td>)}
           </tr></tfoot>
         </table>
         {!data.length && <EmptyState title="No groups in this population" icon={<Info size={17} />} />}
@@ -154,7 +164,7 @@ export function GroupTable({
 }
 
 /* --------------------------------- Overview -------------------------------- */
-export function Overview({ a, drill, goExplorer }: { a: Analytics; drill: (p: Partial<FilterState>) => void; goExplorer: () => void }) {
+export function Overview({ a, drill, goExplorer }: { a: Analytics; drill: DrillFn; goExplorer: () => void }) {
   const c = a.compare?.kpis;
   const k = a.kpis;
   const cmp = (f: (x: Kpis) => number) => (c ? { current: f(k), previous: f(c) } : null);
@@ -210,7 +220,7 @@ export function Overview({ a, drill, goExplorer }: { a: Analytics; drill: (p: Pa
       </div>
 
       <Card title="Source-wise conversion matrix" subtitle="All metrics use Sales/Check-ins truth where available">
-        <GroupTable rows={a.groups.sourceName} dimension="Source" onDrill={(key) => drill({ sourceName: [key] })} />
+        <GroupTable rows={a.groups.sourceName} dimension="Source" field="sourceName" />
       </Card>
 
       <PeriodTables periods={a.periods} />
@@ -239,7 +249,7 @@ export function FunnelBars({ funnel }: { funnel: Analytics["funnel"] }) {
 }
 
 /* --------------------------- AI cards --------------------------- */
-export function AIInsightsCard({ a, drill }: { a: Analytics; drill: (p: Partial<FilterState>) => void }) {
+export function AIInsightsCard({ a, drill }: { a: Analytics; drill: DrillFn }) {
   const ai = a.ai;
   return (
     <div className="space-y-4">
@@ -285,7 +295,7 @@ export function AIInsightsCard({ a, drill }: { a: Analytics; drill: (p: Partial<
   );
 }
 
-export function InsightsPanel({ insights, drill }: { insights: Insight[]; drill: (p: Partial<FilterState>) => void }) {
+export function InsightsPanel({ insights, drill }: { insights: Insight[]; drill: DrillFn }) {
   const icon = (s: Insight["severity"]) => s === "positive" ? <BadgeCheck size={14} /> : s === "critical" ? <ShieldAlert size={14} /> : s === "warning" ? <AlertTriangle size={14} /> : <Lightbulb size={14} />;
   const color = (s: Insight["severity"]) => s === "positive" ? "var(--positive)" : s === "critical" ? "var(--critical)" : s === "warning" ? "var(--warning)" : "var(--info)";
   if (!insights.length) return <Card title="Intelligence"><EmptyState title="Not enough data in this population" description="Widen the date range or loosen filters so findings can be computed with reasonable confidence." icon={<Lightbulb size={18} />} /></Card>;
@@ -325,7 +335,7 @@ export function DimensionModule({
   title: string;
   dimensionKey: string;
   label: string;
-  drill: (p: Partial<FilterState>) => void;
+  drill: DrillFn;
   extra?: React.ReactNode;
 }) {
   const rows = a.groups[dimensionKey] ?? [];
@@ -350,18 +360,18 @@ export function DimensionModule({
           <div className="overflow-auto">
             <table className="w-full text-[12.5px]">
               <thead><tr className="text-faint text-[10.5px] uppercase"><th className="px-3 py-2 text-left">Metric</th>{selected.map((s) => <th key={s.key} className="px-3 py-2 text-right">{s.key}</th>)}<th className="px-3 py-2 text-right">Total</th></tr></thead>
-              <tbody>{METRIC_COLS.map((c) => { const best = Math.max(...selected.map((s) => (s[c.key] ?? 0) as number)); return <tr key={String(c.key)} className="border-t"><td className="px-3 py-2">{c.label}</td>{selected.map((s) => { const v = (s[c.key] ?? 0) as number; return <td key={s.key} className="num px-3 py-2 text-right" style={v === best && best > 0 ? { color: "var(--positive)", fontWeight: 600 } : undefined}>{c.fmt(v)}</td>; })}<td className="num border-l px-3 py-2 text-right font-semibold">{c.fmt((totalGroupRow(selected)[c.key] ?? null) as number | null)}</td></tr>; })}</tbody>
+              <tbody>{METRIC_COLS.map((c) => { const best = Math.max(...selected.map((s) => (s[c.key] ?? 0) as number)); return <tr key={String(c.key)} className="border-t"><td className="px-3 py-2">{c.label}</td>{selected.map((s) => { const v = (s[c.key] ?? 0) as number; return <td key={s.key} className="num px-3 py-2 text-right" style={v === best && best > 0 ? { color: "var(--positive)", fontWeight: 600 } : undefined}><DrillCell spec={{ title: s.key, where: { [dimensionKey]: [s.key] } as Partial<FilterState>, metric: String(c.key) }} tip={cellTip(String(c.key), s, totalGroupRow(selected))}>{c.fmt(v)}</DrillCell></td>; })}<td className="num border-l px-3 py-2 text-right font-semibold"><DrillCell spec={{ title: selected.map((x) => x.key).join(" + "), where: { [dimensionKey]: selected.map((x) => x.key) } as Partial<FilterState>, metric: String(c.key) }} tip={cellTip(String(c.key), totalGroupRow(selected))}>{c.fmt((totalGroupRow(selected)[c.key] ?? null) as number | null)}</DrillCell></td></tr>; })}</tbody>
             </table>
           </div>
         )}
       </Card>
-      <Card title={`${title} — full matrix`} subtitle="Click any row to drill through to the underlying leads"><GroupTable rows={rows} dimension={label} onDrill={(key) => drill({ [dimensionKey]: [key] } as Partial<FilterState>)} limit={200} /></Card>
+      <Card title={`${title} — full matrix`} subtitle="Click any row to drill through to the underlying leads"><GroupTable rows={rows} dimension={label} field={dimensionKey} limit={200} /></Card>
     </div>
   );
 }
 
 /* --------------------------------- Funnel ---------------------------------- */
-export function FunnelModule({ a, drill }: { a: Analytics; drill: (p: Partial<FilterState>) => void }) {
+export function FunnelModule({ a, drill }: { a: Analytics; drill: DrillFn }) {
   const [dim, setDim] = useState("studio");
   return (
     <div className="space-y-4">
@@ -373,14 +383,14 @@ export function FunnelModule({ a, drill }: { a: Analytics; drill: (p: Partial<Fi
         <Card title="Time to conversion" subtitle="Converted leads only (Sales-truth date)"><BarRank color="var(--chart-2)" data={a.timeToConv.map((t) => ({ key: t.key, value: t.leads }))} height={360} /></Card>
       </div>
       <Card title="Funnel leakage by dimension" subtitle="Compare progression across the business" actions={<Select className="w-[180px]" value={dim} onChange={setDim} options={[{ value: "studio", label: "Studio" }, { value: "associate", label: "Associate" }, { value: "sourceName", label: "Source" }, { value: "channel", label: "Channel" }, { value: "utmCampaign", label: "Campaign" }]} />}>
-        <GroupTable rows={a.groups[dim] ?? []} dimension={dim} onDrill={(key) => drill({ [dim]: [key] } as Partial<FilterState>)} limit={100} />
+        <GroupTable rows={a.groups[dim] ?? []} dimension={dim} field={dim} limit={100} />
       </Card>
     </div>
   );
 }
 
 /* ------------------------------- Follow-ups -------------------------------- */
-export function FollowUpModule({ a, drill }: { a: Analytics; drill: (p: Partial<FilterState>) => void }) {
+export function FollowUpModule({ a, drill }: { a: Analytics; drill: DrillFn }) {
   const k = a.kpis;
   const ai = a.ai;
   return (
@@ -408,13 +418,13 @@ export function FollowUpModule({ a, drill }: { a: Analytics; drill: (p: Partial<
         </Card>
       </div>
       <Card title="AI cadence breakdown"><div className="grid gap-3 sm:grid-cols-4">{ai.cadenceBreakdown.map((c) => <div key={c.label} className="rounded-xl border p-3"><p className="text-[12px] font-semibold">{c.label}</p><p className="text-muted num mt-1 text-[11.5px]">{num(c.done)} done · {num(c.overdue)} overdue</p></div>)}</div></Card>
-      <Card title="Follow-up performance by associate"><GroupTable rows={a.groups.associate} dimension="Associate" onDrill={(key) => drill({ associate: [key] })} limit={100} /></Card>
+      <Card title="Follow-up performance by associate"><GroupTable rows={a.groups.associate} dimension="Associate" field="associate" limit={100} /></Card>
       <Card title="Leads potentially requiring attention" subtitle="Unconverted leads with fewer than two recorded follow-ups, highest engagement first">
         <div className="overflow-auto rounded-xl border">
           <table className="w-full text-[12.5px]">
             <thead style={{ background: "var(--surface-2)" }}><tr className="text-faint text-[10.5px] uppercase">{["Lead", "Created", "Associate", "Center", "Stage", "Follow-ups", "Visits"].map((h) => <th key={h} className="px-3 py-2 text-left">{h}</th>)}</tr></thead>
-            <tbody>{a.followUp.needsAttention.map((l) => <tr key={l.id} className="border-t hover:bg-[var(--surface-2)]"><td className="px-3 py-2 font-medium">{l.fullName || l.id}</td><td className="num px-3 py-2">{l.createdAt ?? "—"}</td><td className="px-3 py-2">{l.associate}</td><td className="px-3 py-2">{l.center}</td><td className="px-3 py-2">{l.stageName}</td><td className="num px-3 py-2">{l.followUpCount}</td><td className="num px-3 py-2">{num(l.visits)}</td></tr>)}</tbody>
-            <tfoot><tr className="sticky bottom-0 z-10 border-t-2 font-semibold" style={{ background: "var(--surface-2)" }}><td className="px-3 py-2">Total · {num(a.followUp.needsAttention.length)} leads</td><td /><td /><td /><td /><td className="num px-3 py-2">{num(a.followUp.needsAttention.reduce((n, l) => n + l.followUpCount, 0))}</td><td className="num px-3 py-2">{num(a.followUp.needsAttention.reduce((n, l) => n + (l.visits ?? 0), 0))}</td></tr></tfoot>
+            <tbody>{a.followUp.needsAttention.map((l) => <tr key={l.id} className="cursor-pointer border-t hover:bg-[var(--surface-2)]" title="Click to open this lead" onClick={() => openLead(l.id)}><td className="px-3 py-2 font-medium">{l.fullName || l.id}</td><td className="num px-3 py-2">{l.createdAt ?? "—"}</td><td className="px-3 py-2">{l.associate}</td><td className="px-3 py-2">{l.center}</td><td className="px-3 py-2">{l.stageName}</td><td className="num px-3 py-2">{l.followUpCount}</td><td className="num px-3 py-2">{num(l.visits)}</td></tr>)}</tbody>
+            <tfoot><tr className="sticky bottom-0 z-10 border-t-2 font-semibold" style={{ background: "var(--surface-2)" }}><td className="px-3 py-2"><DrillCell className="text-left" spec={{ title: "Leads needing attention", extra: { ids: a.followUp.needsAttention.map((l) => l.id) }, metric: "leads" }} tip="Click for these leads with breakdown and comparison">Total · {num(a.followUp.needsAttention.length)} leads</DrillCell></td><td /><td /><td /><td /><td className="num px-3 py-2"><DrillCell spec={{ title: "Leads needing attention", extra: { ids: a.followUp.needsAttention.map((l) => l.id) }, metric: "avgFollowUps" }} tip="Click for these leads with breakdown and comparison">{num(a.followUp.needsAttention.reduce((n, l) => n + l.followUpCount, 0))}</DrillCell></td><td className="num px-3 py-2"><DrillCell spec={{ title: "Leads needing attention", extra: { ids: a.followUp.needsAttention.map((l) => l.id) }, metric: "visits" }} tip="Click for these leads with breakdown and comparison">{num(a.followUp.needsAttention.reduce((n, l) => n + (l.visits ?? 0), 0))}</DrillCell></td></tr></tfoot>
           </table>
           {!a.followUp.needsAttention.length && <EmptyState title="No at-risk leads in this population" icon={<BadgeCheck size={17} />} />}
         </div>
@@ -424,7 +434,7 @@ export function FollowUpModule({ a, drill }: { a: Analytics; drill: (p: Partial<
 }
 
 /* ----------------------------- Revenue & lifecycle -------------------------- */
-export function RevenueModule({ a, drill }: { a: Analytics; drill: (p: Partial<FilterState>) => void }) {
+export function RevenueModule({ a, drill }: { a: Analytics; drill: DrillFn }) {
   const k = a.kpis;
   return (
     <div className="space-y-4">
@@ -441,12 +451,12 @@ export function RevenueModule({ a, drill }: { a: Analytics; drill: (p: Partial<F
         <Card title="Commercial value by center"><BarRank money color="var(--chart-5)" data={a.groups.studio.slice(0, 10).map((g) => ({ key: g.key, value: g.ltv }))} onClick={(key) => drill({ studio: [key] })} /></Card>
         <Card title="Commercial value by source"><BarRank money color="var(--chart-6)" data={a.groups.sourceName.slice(0, 10).map((g) => ({ key: g.key, value: g.ltv }))} onClick={(key) => drill({ sourceName: [key] })} /></Card>
       </div>
-      <Card title="Conversion status breakdown"><GroupTable rows={a.groups.conversionStatus} dimension="Conversion status" onDrill={(key) => drill({ conversionStatus: [key] })} /></Card>
+      <Card title="Conversion status breakdown"><GroupTable rows={a.groups.conversionStatus} dimension="Conversion status" field="conversionStatus" /></Card>
     </div>
   );
 }
 
-export function LifecycleModule({ a, drill }: { a: Analytics; drill: (p: Partial<FilterState>) => void }) {
+export function LifecycleModule({ a, drill }: { a: Analytics; drill: DrillFn }) {
   const k = a.kpis;
   return (
     <div className="space-y-4">
@@ -461,9 +471,9 @@ export function LifecycleModule({ a, drill }: { a: Analytics; drill: (p: Partial
         <Card title="Conversion status"><DonutChart data={a.groups.conversionStatus.map((g) => ({ key: g.key, value: g.leads }))} onClick={(key) => drill({ conversionStatus: [key] })} /></Card>
         <Card title="Retention status"><DonutChart data={a.groups.retentionStatus.map((g) => ({ key: g.key, value: g.leads }))} onClick={(key) => drill({ retentionStatus: [key] })} /></Card>
       </div>
-      <Card title="Trial status outcomes"><GroupTable rows={a.groups.trialStatus} dimension="Trial status" onDrill={(key) => drill({ trialStatus: [key] })} /></Card>
-      <Card title="Retention outcomes by source"><GroupTable rows={a.groups.sourceName} dimension="Source" onDrill={(key) => drill({ sourceName: [key] })} limit={100} /></Card>
-      <Card title="Class type lifecycle"><GroupTable rows={a.groups.classType} dimension="Class type" onDrill={(key) => drill({ classType: [key] })} /></Card>
+      <Card title="Trial status outcomes"><GroupTable rows={a.groups.trialStatus} dimension="Trial status" field="trialStatus" /></Card>
+      <Card title="Retention outcomes by source"><GroupTable rows={a.groups.sourceName} dimension="Source" field="sourceName" limit={100} /></Card>
+      <Card title="Class type lifecycle"><GroupTable rows={a.groups.classType} dimension="Class type" field="classType" /></Card>
     </div>
   );
 }
@@ -489,7 +499,7 @@ export function QualityModule({ a }: { a: Analytics }) {
                 {a.ai.discrepancies.slice(0, 100).map((d) => {
                   const lead = a.ai as unknown as { meta?: unknown }; // placeholder; actual lead lookup via groups? We'll just display d
                   return (
-                    <tr key={d.id} className="border-t hover:bg-[var(--surface-2)]">
+                    <tr key={d.id} className="cursor-pointer border-t hover:bg-[var(--surface-2)]" title="Click to open this lead" onClick={() => openLead(d.id)}>
                       <td className="px-3 py-2 font-medium">{d.fullName || d.id}</td>
                       <td className="num px-3 py-2">{d.id}</td>
                       <td className="px-3 py-2 text-[11.5px]">{d.discrepancy}</td>
@@ -500,7 +510,7 @@ export function QualityModule({ a }: { a: Analytics }) {
                   );
                 })}
               </tbody>
-              <tfoot><tr className="sticky bottom-0 z-10 border-t-2 font-semibold" style={{ background: "var(--surface-2)" }}><td className="px-3 py-2" colSpan={6}>Total · {num(a.ai.discrepancies.length)} discrepancies{a.ai.discrepancies.length > 100 ? " (first 100 shown)" : ""}</td></tr></tfoot>
+              <tfoot><tr className="sticky bottom-0 z-10 border-t-2 font-semibold" style={{ background: "var(--surface-2)" }}><td className="px-3 py-2" colSpan={6}><DrillCell className="text-left" spec={{ title: "Cross-sheet discrepancies", extra: { ids: a.ai.discrepancies.map((d) => d.id) }, metric: "leads" }} tip="Click for these leads with breakdown and comparison">Total · {num(a.ai.discrepancies.length)} discrepancies</DrillCell>{a.ai.discrepancies.length > 100 ? " (first 100 shown)" : ""}</td></tr></tfoot>
             </table>
           </div>
         </Card>

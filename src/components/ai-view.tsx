@@ -1,4 +1,5 @@
 "use client";
+import { DrillCell, type DrillFn } from "./drill";
 
 import React, { useState } from "react";
 import { AlertTriangle, Bot, Clock, Mail, Phone, Target, Zap, ShieldAlert, ArrowRight } from "lucide-react";
@@ -7,7 +8,7 @@ import { cx, num, pctStr, fmtDate } from "@/lib/format";
 import type { Analytics } from "./modules";
 import type { FilterState } from "@/lib/types";
 
-export function AIView({ a, drill, onOpenLead }: { a: Analytics; drill: (p: Partial<FilterState>) => void; onOpenLead?: (id: string) => void }) {
+export function AIView({ a, drill, onOpenLead }: { a: Analytics; drill: DrillFn; onOpenLead?: (id: string) => void }) {
   const ai = a.ai;
   const [patternId, setPatternId] = useState<string | null>(null);
   const patterns = ai.patterns ?? [];
@@ -103,7 +104,7 @@ export function AIView({ a, drill, onOpenLead }: { a: Analytics; drill: (p: Part
                     </tr>
                   ))}
                 </tbody>
-                <tfoot><tr className="sticky bottom-0 z-10 border-t-2 font-semibold" style={{ background: "var(--surface-2)" }}><td className="px-3 py-2" colSpan={4}>Total · {ai.discrepancies.length.toLocaleString()} discrepancies{ai.discrepancies.length > 120 ? " (first 120 shown)" : ""}</td></tr></tfoot>
+                <tfoot><tr className="sticky bottom-0 z-10 border-t-2 font-semibold" style={{ background: "var(--surface-2)" }}><td className="px-3 py-2" colSpan={4}><DrillCell className="text-left" spec={{ title: "Cross-sheet discrepancies", extra: { ids: ai.discrepancies.map((d) => d.id) }, metric: "leads" }} tip="Click for these leads with breakdown and comparison">Total · {ai.discrepancies.length.toLocaleString()} discrepancies</DrillCell>{ai.discrepancies.length > 120 ? " (first 120 shown)" : ""}</td></tr></tfoot>
               </table>
             </div>
           ) : <EmptyState title="No discrepancies in this population" description="Sales and visit truth align with the Leads sheet here." icon={<ShieldAlert size={17} />} />}
@@ -126,7 +127,7 @@ export function AIView({ a, drill, onOpenLead }: { a: Analytics; drill: (p: Part
                     </tr>
                   ))}
                 </tbody>
-                <tfoot><tr className="sticky bottom-0 z-10 border-t-2 font-semibold" style={{ background: "var(--surface-2)" }}><td className="px-3 py-2" colSpan={4}>Total · {ai.anomalies.length.toLocaleString()} anomalies{ai.anomalies.length > 120 ? " (first 120 shown)" : ""}</td></tr></tfoot>
+                <tfoot><tr className="sticky bottom-0 z-10 border-t-2 font-semibold" style={{ background: "var(--surface-2)" }}><td className="px-3 py-2" colSpan={4}><DrillCell className="text-left" spec={{ title: "Lifecycle anomalies", extra: { ids: ai.anomalies.map((d) => d.id) }, metric: "leads" }} tip="Click for these leads with breakdown and comparison">Total · {ai.anomalies.length.toLocaleString()} anomalies</DrillCell>{ai.anomalies.length > 120 ? " (first 120 shown)" : ""}</td></tr></tfoot>
               </table>
             </div>
           ) : <EmptyState title="No anomalies detected" icon={<Zap size={17} />} />}
@@ -218,7 +219,7 @@ function LeadAITable({
           ))}
         </tbody>
         <tfoot><tr className="sticky bottom-0 z-10 border-t-2 font-semibold" style={{ background: "var(--surface-2)" }}>
-          <td className="px-3 py-2" colSpan={4}>Total · {rows.length.toLocaleString()} leads{rows.length > 80 ? " (first 80 shown)" : ""}</td>
+          <td className="px-3 py-2" colSpan={4}><DrillCell className="text-left" spec={{ title: "Leads in this list", extra: { ids: rows.map((r) => r.id) }, metric: "leads" }} tip="Click for these leads with breakdown and comparison">Total · {rows.length.toLocaleString()} leads</DrillCell>{rows.length > 80 ? " (first 80 shown)" : ""}</td>
           <td className="num px-3 py-2 text-right" title="Average risk score">avg {(rows.reduce((n, r) => n + r.riskScore, 0) / rows.length).toFixed(0)}</td>
           <td className="num px-3 py-2 text-right" title="Average opportunity score">avg {(rows.reduce((n, r) => n + r.opportunityScore, 0) / rows.length).toFixed(0)}</td>
         </tr></tfoot>

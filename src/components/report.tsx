@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, AlertTriangle, ImageOff } from "lucide-react";
 import { Card, Chip } from "./ui";
+import { DrillCell, type DrillFn, type DrillSpec } from "./drill";
+import { cellTip } from "@/lib/drill-metrics";
 import { fmtDate, inrCompact, num, pctStr } from "@/lib/format";
 import { totalGroupRow, type GroupRow, type StudioStageRow } from "@/lib/metrics";
 import type { ReconRow } from "@/lib/reconcile";
@@ -27,7 +29,7 @@ export function StudioStageTable({ summary, range, scope, momenceOk, recon, dril
   scope: string;
   momenceOk: boolean;
   recon: { rows: ReconRow[]; total: ReconRow } | null;
-  drill: (p: Partial<FilterState>) => void;
+  drill: DrillFn;
 }) {
   const reconBy = new Map((recon?.rows ?? []).map((r) => [r.studio, r]));
   const period = range.from || range.to ? `${fmtDate(range.from)} – ${fmtDate(range.to)}` : "All time";
@@ -35,23 +37,25 @@ export function StudioStageTable({ summary, range, scope, momenceOk, recon, dril
   const renderRow = (r: StudioStageRow, total?: boolean) => {
     const rc = total ? recon?.total : reconBy.get(r.studio);
     const matched = rc ? rc.momence === r.leads : null;
+    const sp = (metric: string): DrillSpec => ({ title: total ? "All studios" : r.studio, where: total ? {} : { studio: [r.studio] }, metric });
+    const share = (v: number, label: string) => `${label}: ${num(v)} of ${num(r.leads)} leads (${pctStr(r.leads ? (v / r.leads) * 100 : 0)})${total ? "" : ` · ${pctStr(summary.total.leads ? (r.leads / summary.total.leads) * 100 : 0)} of all leads`}\nClick for leads, breakdown and comparison`;
     return (
       <tr key={r.studio} className={total ? "border-t-2 font-semibold" : "border-t hover:bg-[var(--surface-2)]"} style={total ? { background: "var(--surface-2)" } : undefined}>
         <td className="px-3 py-2.5 text-left">
-          {total ? "Total" : <button className="hover:underline" onClick={() => drill({ studio: [r.studio] })}>{r.studio}</button>}
+          <DrillCell className="text-left" spec={sp("leads")} tip={share(r.leads, total ? "All studios" : r.studio)}>{total ? "Total" : r.studio}</DrillCell>
         </td>
         <td className={cell + " text-[14px] font-semibold"}>
-          {num(r.leads)}{" "}
+          <DrillCell spec={sp("leads")} tip={share(r.leads, "Leads")}>{num(r.leads)}</DrillCell>{" "}
           {matched === true && <CheckCircle2 size={12} className="inline" style={{ color: "var(--positive)" }} aria-label="Matches Momence" />}
           {matched === false && <AlertTriangle size={12} className="inline" style={{ color: "var(--warning)" }} aria-label="Differs from Momence" />}
         </td>
         {STAGES.map((s) => (
           <td key={s} className={cell}>
-            {total ? num(r.stages[s] ?? 0) : <button className="hover:underline" onClick={() => drill({ studio: [r.studio], stageGroup: [s] })}>{num(r.stages[s] ?? 0)}</button>}
+            <DrillCell spec={sp(`stage:${s}`)} tip={share(r.stages[s] ?? 0, s)}>{num(r.stages[s] ?? 0)}</DrillCell>
             <span className="text-faint block text-[10px]">{pctStr(r.leads ? ((r.stages[s] ?? 0) / r.leads) * 100 : 0, 0)}</span>
           </td>
         ))}
-        <td className={cell} style={{ color: "var(--positive)" }}>{num(r.converted)}<span className="text-faint block text-[10px]">{pctStr(r.conversionRate)}</span></td>
+        <td className={cell} style={{ color: "var(--positive)" }}><DrillCell spec={sp("converted")} tip={cellTip("conversionRate", { leads: r.leads, converted: r.converted }, total ? null : { conversionRate: summary.total.conversionRate })}>{num(r.converted)}</DrillCell><span className="text-faint block text-[10px]">{pctStr(r.conversionRate)}</span></td>
       </tr>
     );
   };
@@ -101,9 +105,9 @@ export function ReconciliationPanel({ recon }: { recon: { rows: ReconRow[]; tota
           <tbody>
             {rows.map((r) => (
               <tr key={r.studio} className={r.studio === "Total" ? "border-t-2 font-semibold" : "border-t align-top"}>
-                <td className="px-3 py-2">{r.studio}</td>
-                <td className="num px-3 py-2 text-right">{num(r.momence)}</td>
-                <td className="num px-3 py-2 text-right">{num(r.platform)}</td>
+                <td className="px-3 py-2"><DrillCell className="text-left" spec={{ title: r.studio === "Total" ? "All studios" : r.studio, where: r.studio === "Total" ? {} : { studio: [r.studio] }, metric: "leads" }} tip="Click for this studio's Momence-truth leads, breakdown and comparison">{r.studio}</DrillCell></td>
+                <td className="num px-3 py-2 text-right"><DrillCell spec={{ title: r.studio === "Total" ? "All studios" : r.studio, where: r.studio === "Total" ? {} : { studio: [r.studio] }, metric: "leads" }} tip={`Momence count (final): ${num(r.momence)}\nClick for the leads behind it`}>{num(r.momence)}</DrillCell></td>
+                <td className="num px-3 py-2 text-right" title={`Leads sheet count: ${num(r.platform)}. Sheet-only leads are excluded from reports; see the reason chips for their IDs.`}>{num(r.platform)}</td>
                 <td className="num px-3 py-2 text-right" style={{ color: r.delta ? "var(--warning)" : "var(--positive)" }}>{r.delta > 0 ? "+" : ""}{num(r.delta)}</td>
                 <td className="px-3 py-2">
                   {!r.buckets.length && <span className="text-faint">Fully matched</span>}
@@ -134,7 +138,7 @@ export function ReconciliationPanel({ recon }: { recon: { rows: ReconRow[]; tota
 type AdRow = GroupRow & { adId: string | null; campaign: string };
 type Creative = { key: string; adId: string | null; name: string | null; thumbnail: string | null; image: string | null };
 
-export function AdCreativeTable({ ads, drill }: { ads: AdRow[]; drill: (p: Partial<FilterState>) => void }) {
+export function AdCreativeTable({ ads, drill }: { ads: AdRow[]; drill: DrillFn }) {
   const [creatives, setCreatives] = useState<Record<string, Creative>>({});
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [hover, setHover] = useState<string | null>(null);
@@ -152,6 +156,16 @@ export function AdCreativeTable({ ads, drill }: { ads: AdRow[]; drill: (p: Parti
     return () => { cancelled = true; };
   }, [keys]);
   const tagged = ads.filter((a) => a.key !== "(no ad tag)");
+  const adTotal = totalGroupRow(tagged);
+  const adCells = (row: GroupRow, base: Omit<DrillSpec, "metric">, tot: GroupRow | null) => (
+    <>
+      {(["leads", "trials", "converted", "conversionRate", "ltv"] as const).map((m) => (
+        <td key={m} className={"num px-3 py-2 text-right" + (m === "leads" ? " font-semibold" : "")}>
+          <DrillCell spec={{ ...base, metric: m }} tip={cellTip(m, row, tot)}>{m === "conversionRate" ? pctStr(row[m]) : m === "ltv" ? inrCompact(row[m]) : num(row[m])}</DrillCell>
+        </td>
+      ))}
+    </>
+  );
   const untagged = ads.find((a) => a.key === "(no ad tag)");
   return (
     <Card
@@ -182,22 +196,18 @@ export function AdCreativeTable({ ads, drill }: { ads: AdRow[]; drill: (p: Parti
                       <img src={c.image} alt="" className="absolute left-16 top-0 z-20 w-64 rounded-lg border shadow-xl" />
                     )}
                   </td>
-                  <td className="px-3 py-2"><p className="font-medium">{c?.name ?? a.key}</p>{a.adId && <p className="text-faint text-[10.5px]">ID {a.adId}</p>}</td>
-                  <td className="px-3 py-2"><button className="text-left hover:underline" onClick={() => a.campaign && drill({ utmCampaign: [a.campaign] })}>{a.campaign || "—"}</button></td>
-                  <td className="num px-3 py-2 text-right font-semibold">{num(a.leads)}</td>
-                  <td className="num px-3 py-2 text-right">{num(a.trials)}</td>
-                  <td className="num px-3 py-2 text-right">{num(a.converted)}</td>
-                  <td className="num px-3 py-2 text-right">{pctStr(a.conversionRate)}</td>
-                  <td className="num px-3 py-2 text-right">{inrCompact(a.ltv)}</td>
+                  <td className="px-3 py-2"><DrillCell className="text-left font-medium" spec={{ title: c?.name ?? a.key, extra: { adKey: a.key }, metric: "leads" }} tip="Click for this ad's leads, breakdown and comparison">{c?.name ?? a.key}</DrillCell>{a.adId && <p className="text-faint text-[10.5px]">ID {a.adId}</p>}</td>
+                  <td className="px-3 py-2"><button className="text-left hover:underline" onClick={() => a.campaign && drill({ utmCampaign: [a.campaign] }, { metric: "leads", title: a.campaign })}>{a.campaign || "—"}</button></td>
+                  {adCells(a, { title: c?.name ?? a.key, extra: { adKey: a.key } }, adTotal)}
                 </tr>
               );
             })}
             {!tagged.length && <tr><td colSpan={8} className="text-muted px-3 py-6 text-center">No ad-tagged leads in this period.</td></tr>}
           </tbody>
-          <tfoot>{(() => { const t = totalGroupRow(tagged); return (
+          <tfoot>{(() => { const t = adTotal; return (
             <tr className="sticky bottom-0 z-10 border-t-2 font-semibold" style={{ background: "var(--surface-2)" }}>
               <td className="px-3 py-2" colSpan={3}>Total · {num(tagged.length)} ads</td>
-              <td className="num px-3 py-2 text-right">{num(t.leads)}</td><td className="num px-3 py-2 text-right">{num(t.trials)}</td><td className="num px-3 py-2 text-right">{num(t.converted)}</td><td className="num px-3 py-2 text-right">{pctStr(t.conversionRate)}</td><td className="num px-3 py-2 text-right">{inrCompact(t.ltv)}</td>
+              {adCells(t, { title: "All ad-tagged leads", extra: { adTagged: true } }, null)}
             </tr>); })()}</tfoot>
         </table>
       </div>

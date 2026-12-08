@@ -37,6 +37,8 @@ import { AIView } from "@/components/ai-view";
 import { SettingsModule } from "@/components/settings";
 import { LeadDrawer } from "@/components/lead-drawer";
 import { AdCreativeTable } from "@/components/report";
+import { DrillCell, DrillProvider, useDrill, type DrillSpec } from "@/components/drill";
+import { cellTip } from "@/lib/drill-metrics";
 import { Card, EmptyState, Button } from "@/components/ui";
 import { cx } from "@/lib/format";
 import type { FilterState } from "@/lib/types";
@@ -93,9 +95,15 @@ function Shell() {
     setSyncing(false);
   };
 
-  const drill = (p: Partial<FilterState>) => {
+  const toExplorer = React.useCallback((p: Partial<FilterState>) => {
     patch(p);
     setModule("explorer");
+  }, [patch]);
+  const drillRef = useRef<((s: DrillSpec) => void) | null>(null);
+  /** Opens the context-aware drill panel; `metric` is the column clicked. */
+  const drill = (p: Partial<FilterState>, ctx?: Omit<DrillSpec, "where" | "title"> & { title?: string }) => {
+    const title = ctx?.title ?? (Object.values(p).flat().filter((v) => typeof v === "string").join(" · ") || "All leads");
+    drillRef.current?.({ title, where: p, metric: ctx?.metric, extra: ctx?.extra });
   };
 
   // resolve lead for drawer from data when aiLeadId is set
@@ -106,6 +114,8 @@ function Shell() {
   }, [aiLeadId, data]);
 
   return (
+    <DrillProvider toExplorer={toExplorer}>
+    <DrillBridge onReady={(open) => (drillRef.current = open)} />
     <div className="flex min-h-screen" style={{ background: "var(--bg)" }}>
       <aside
         className={cx("no-print sticky top-0 hidden h-screen shrink-0 flex-col border-r md:flex", collapsed ? "w-[64px]" : "w-[260px]")}
@@ -215,8 +225,8 @@ function Shell() {
               {module === "funnel" && <FunnelModule a={data} drill={drill} />}
               {module === "associate" && <DimensionModule a={data} title="Associate performance" dimensionKey="associate" label="Associate" drill={drill} />}
               {module === "center" && <DimensionModule a={data} title="Studio performance" dimensionKey="studio" label="Studio" drill={drill} />}
-              {module === "source" && <DimensionModule a={data} title="Source & platform performance" dimensionKey="sourceName" label="Source" drill={drill} extra={<div className="grid gap-4 lg:grid-cols-2"><Card title="Channel performance"><SmallMatrix rows={data.groups.channel} onDrill={(k) => drill({ channel: [k] })} /></Card><Card title="UTM source performance"><SmallMatrix rows={data.groups.utmSource} onDrill={(k) => drill({ utmSource: [k] })} /></Card></div>} />}
-              {module === "campaign" && <DimensionModule a={data} title="Campaign intelligence" dimensionKey="utmCampaign" label="Campaign" drill={drill} extra={<><AdCreativeTable ads={data.ads} drill={drill} /><div className="grid gap-4 lg:grid-cols-2"><Card title="UTM medium"><SmallMatrix rows={data.groups.utmMedium} onDrill={(k) => drill({ utmMedium: [k] })} /></Card><Card title="UTM content"><SmallMatrix rows={data.groups.utmContent} /></Card><Card title="UTM term"><SmallMatrix rows={data.groups.utmTerm} /></Card><Card title="Channel → campaign contribution"><SmallMatrix rows={data.groups.channel} onDrill={(k) => drill({ channel: [k] })} /></Card></div></>} />}
+              {module === "source" && <DimensionModule a={data} title="Source & platform performance" dimensionKey="sourceName" label="Source" drill={drill} extra={<div className="grid gap-4 lg:grid-cols-2"><Card title="Channel performance"><SmallMatrix rows={data.groups.channel} spec={(k, metric) => ({ title: k ?? "All channels", where: k ? { channel: [k] } : {}, metric })} /></Card><Card title="UTM source performance"><SmallMatrix rows={data.groups.utmSource} spec={(k, metric) => ({ title: k ?? "All UTM sources", where: k ? { utmSource: [k] } : {}, metric })} /></Card></div>} />}
+              {module === "campaign" && <DimensionModule a={data} title="Campaign intelligence" dimensionKey="utmCampaign" label="Campaign" drill={drill} extra={<><AdCreativeTable ads={data.ads} drill={drill} /><div className="grid gap-4 lg:grid-cols-2"><Card title="UTM medium"><SmallMatrix rows={data.groups.utmMedium} spec={(k, metric) => ({ title: k ?? "All UTM mediums", where: k ? { utmMedium: [k] } : {}, metric })} /></Card><Card title="UTM content"><SmallMatrix rows={data.groups.utmContent} spec={(k, metric) => ({ title: k ?? "All UTM content", extra: k ? { utmContent: k } : undefined, metric })} /></Card><Card title="UTM term"><SmallMatrix rows={data.groups.utmTerm} spec={(k, metric) => ({ title: k ?? "All UTM terms", extra: k ? { utmTerm: k } : undefined, metric })} /></Card><Card title="Channel → campaign contribution"><SmallMatrix rows={data.groups.channel} spec={(k, metric) => ({ title: k ?? "All channels", where: k ? { channel: [k] } : {}, metric })} /></Card></div></>} />}
               {module === "followup" && <FollowUpModule a={data} drill={drill} />}
               {module === "revenue" && <RevenueModule a={data} drill={drill} />}
               {module === "lifecycle" && <LifecycleModule a={data} drill={drill} />}
@@ -229,7 +239,14 @@ function Shell() {
 
       <LeadQuickOpen />
     </div>
+    </DrillProvider>
   );
+}
+
+function DrillBridge({ onReady }: { onReady: (open: (s: DrillSpec) => void) => void }) {
+  const d = useDrill();
+  React.useEffect(() => { if (d) onReady(d.open); }, [d, onReady]);
+  return null;
 }
 
 function LeadQuickOpen() {
@@ -237,13 +254,32 @@ function LeadQuickOpen() {
   const { bumpRefresh } = useApp();
   React.useEffect(() => {
     const h = (e: Event) => setLead((e as CustomEvent).detail as import("@/lib/types").Lead);
+    const byId = (e: Event) => {
+      const id = String((e as CustomEvent).detail);
+      fetch(new URL("/api/leads", window.location.origin).href, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ filters: { dateDimension: "createdAt", preset: "All Time" }, page: 1, pageSize: 50, columnFilters: { id } }) })
+        .then((r) => r.json())
+        .then((j: { rows?: import("@/lib/types").Lead[] }) => { const l = j.rows?.find((x) => x.id === id) ?? j.rows?.[0]; if (l) setLead(l); })
+        .catch(() => {});
+    };
     window.addEventListener("openLead", h as EventListener);
-    return () => window.removeEventListener("openLead", h as EventListener);
+    window.addEventListener("openLeadId", byId as EventListener);
+    return () => { window.removeEventListener("openLead", h as EventListener); window.removeEventListener("openLeadId", byId as EventListener); };
   }, []);
   return <LeadDrawer lead={lead} onClose={() => setLead(null)} onSaved={bumpRefresh} />;
 }
 
-function SmallMatrix({ rows, onDrill }: { rows: { key: string; leads: number; converted: number; conversionRate: number; ltv: number }[]; onDrill?: (k: string) => void }) {
+type MatrixRow = { key: string; leads: number; converted: number; conversionRate: number; ltv: number };
+function SmallMatrix({ rows, spec }: { rows: MatrixRow[]; spec: (key: string | null, metric: string) => DrillSpec }) {
+  const t = rows.reduce((a, r) => ({ leads: a.leads + r.leads, converted: a.converted + r.converted, ltv: a.ltv + r.ltv }), { leads: 0, converted: 0, ltv: 0 });
+  const total = { ...t, conversionRate: t.leads ? (t.converted / t.leads) * 100 : 0 };
+  const cells = (r: MatrixRow, key: string | null) => (
+    <>
+      <td className="num py-1.5 text-right"><DrillCell spec={spec(key, "leads")} tip={cellTip("leads", r, key ? total : null)}>{r.leads.toLocaleString()}</DrillCell></td>
+      <td className="num py-1.5 text-right"><DrillCell spec={spec(key, "converted")} tip={cellTip("converted", r, key ? total : null)}>{r.converted.toLocaleString()}</DrillCell></td>
+      <td className="num py-1.5 text-right"><DrillCell spec={spec(key, "conversionRate")} tip={cellTip("conversionRate", r, key ? total : null)}>{r.conversionRate.toFixed(1)}%</DrillCell></td>
+      <td className="num py-1.5 text-right"><DrillCell spec={spec(key, "ltv")} tip={cellTip("ltv", r, key ? total : null)}>₹{Math.round(r.ltv).toLocaleString("en-IN")}</DrillCell></td>
+    </>
+  );
   return (
     <div className="max-h-[320px] overflow-auto">
       <table className="w-full text-[12.5px]">
@@ -252,23 +288,18 @@ function SmallMatrix({ rows, onDrill }: { rows: { key: string; leads: number; co
         </thead>
         <tbody>
           {rows.slice(0, 40).map((r) => (
-            <tr key={r.key} className={cx("border-t", onDrill && "cursor-pointer hover:bg-[var(--surface-2)]")} onClick={() => onDrill?.(r.key)}>
-              <td className="max-w-[180px] truncate py-1.5 pr-2">{r.key}</td>
-              <td className="num py-1.5 text-right">{r.leads.toLocaleString()}</td>
-              <td className="num py-1.5 text-right">{r.converted.toLocaleString()}</td>
-              <td className="num py-1.5 text-right">{r.conversionRate.toFixed(1)}%</td>
-              <td className="num py-1.5 text-right">₹{Math.round(r.ltv).toLocaleString("en-IN")}</td>
+            <tr key={r.key} className="border-t hover:bg-[var(--surface-2)]">
+              <td className="max-w-[180px] truncate py-1.5 pr-2"><DrillCell className="text-left" spec={spec(r.key, "leads")} tip={`${r.key}: click for leads, breakdown and comparison`}>{r.key}</DrillCell></td>
+              {cells(r, r.key)}
             </tr>
           ))}
         </tbody>
-        <tfoot>{(() => { const t = rows.reduce((a, r) => ({ leads: a.leads + r.leads, converted: a.converted + r.converted, ltv: a.ltv + r.ltv }), { leads: 0, converted: 0, ltv: 0 }); return (
+        <tfoot>
           <tr className="sticky bottom-0 z-10 border-t-2 font-semibold" style={{ background: "var(--surface-2)" }}>
             <td className="py-1.5 pr-2">Total{rows.length > 40 ? ` · all ${rows.length}` : ""}</td>
-            <td className="num py-1.5 text-right">{t.leads.toLocaleString()}</td>
-            <td className="num py-1.5 text-right">{t.converted.toLocaleString()}</td>
-            <td className="num py-1.5 text-right">{(t.leads ? (t.converted / t.leads) * 100 : 0).toFixed(1)}%</td>
-            <td className="num py-1.5 text-right">₹{Math.round(t.ltv).toLocaleString("en-IN")}</td>
-          </tr>); })()}</tfoot>
+            {cells(total as MatrixRow, null)}
+          </tr>
+        </tfoot>
       </table>
     </div>
   );
