@@ -191,17 +191,17 @@ export function Overview({ a, drill, goExplorer }: { a: Analytics; drill: DrillF
         <span className="text-muted text-xs">Won = Membership Sold stage · conversion = eligible sale</span>
       </div>
       <div className="overview-metrics grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <GraphicKpi label="Total leads" value={num(k.totalLeads)} sub="distinct lead IDs" icon={<Users size={14} />} compare={cmp((x) => x.totalLeads)} trend={a.series.map((point) => point.leads)} onClick={goExplorer} />
-        <GraphicKpi label="Trial completed" value={num(k.trials)} sub="verified checked-in visit" icon={<Activity size={14} />} tone="info" compare={cmp((x) => x.trials)} onClick={() => drill({trialStatus:["Trial Completed"]})} />
-        <GraphicKpi label="Eligible conversions" value={num(k.converted)} sub="same Member ID · eligible sale" icon={<BadgeCheck size={14} />} tone="positive" compare={cmp((x) => x.converted)} onClick={() => drill({conversionStatus:["Converted"]})} />
-        <GraphicKpi label="Won leads" value={num(k.won)} sub="stage: Membership Sold" icon={<Target size={14} />} tone="info" compare={cmp((x) => x.won)} onClick={() => drill({status:["Won"]})} />
-        <GraphicKpi label="Conversion rate" value={pctStr(k.conversionRate)} sub="eligible conversions ÷ leads" icon={<TrendingUp size={14} />} tone="positive" trend={a.series.map((point) => point.conversionRate)} onClick={() => drill({conversionStatus:["Converted"]})} />
-        <GraphicKpi label="Follow-up coverage" value={pctStr(k.followUpCoverage)} sub="at least one dated note or comment" icon={<Phone size={14} />} compare={cmp((x) => x.followUpCoverage)} onClick={() => drill({followUpActivity:"withFollowUps"})} />
-        <GraphicKpi label="Sales since lead" value={inrCompact(k.totalLtv)} sub="succeeded sales on/after lead date · Member ID" icon={<Wallet size={14} />} tone="info" onClick={() => drill({ltvMin:0.01})} />
+        <GraphicKpi label="Total leads" value={num(k.totalLeads)} sub="distinct lead IDs" icon={<Users size={14} />} compare={cmp((x) => x.totalLeads)} trend={a.series.map((point) => point.leads)} onClick={() => drill({}, { title: "All leads", metric: "leads" })} />
+        <GraphicKpi label="Trial completed" value={num(k.trials)} sub="verified checked-in visit" icon={<Activity size={14} />} tone="info" compare={cmp((x) => x.trials)} onClick={() => drill({}, { title: "All leads", metric: "trials" })} />
+        <GraphicKpi label="Eligible conversions" value={num(k.converted)} sub="same Member ID · eligible sale" icon={<BadgeCheck size={14} />} tone="positive" compare={cmp((x) => x.converted)} onClick={() => drill({}, { title: "All leads", metric: "converted" })} />
+        <GraphicKpi label="Won leads" value={num(k.won)} sub="stage: Membership Sold" icon={<Target size={14} />} tone="info" compare={cmp((x) => x.won)} onClick={() => drill({}, { title: "All leads", metric: "won" })} />
+        <GraphicKpi label="Conversion rate" value={pctStr(k.conversionRate)} sub="eligible conversions ÷ leads" icon={<TrendingUp size={14} />} tone="positive" trend={a.series.map((point) => point.conversionRate)} onClick={() => drill({}, { title: "All leads", metric: "conversionRate" })} />
+        <GraphicKpi label="Follow-up coverage" value={pctStr(k.followUpCoverage)} sub="at least one dated note or comment" icon={<Phone size={14} />} compare={cmp((x) => x.followUpCoverage)} onClick={() => drill({}, { title: "All leads", metric: "followUpCoverage" })} />
+        <GraphicKpi label="Sales since lead" value={inrCompact(k.totalLtv)} sub="succeeded sales on/after lead date · Member ID" icon={<Wallet size={14} />} tone="info" onClick={() => drill({}, { title: "All leads", metric: "ltv" })} />
         <GraphicKpi label="Follow-ups due today" value={num(ai.summary.dueToday)} sub="review the Follow-ups workspace" icon={<Timer size={14} />} tone="warning" />
       </div>
       <Card title="Studio opportunity map" subtitle="Lead volume × eligible conversion rate · bubble size = lifetime sales value · click a studio to explore">
-        <ScatterPlot height={270} data={a.groups.studio.map((group) => ({name:group.key,x:group.leads,y:group.conversionRate,z:Math.max(0,group.ltv)}))} xName="Leads" yName="Eligible conversion" onClick={(name) => drill({studio:[name]})} />
+        <ScatterPlot height={270} data={a.groups.studio.map((group) => ({name:group.key,x:group.leads,y:group.conversionRate,z:Math.max(0,group.ltv)}))} xName="Leads" yName="Eligible conversion" onClick={(name) => drill({studio:[name]}, { metric: "conversionRate" })} />
         <div className="mt-3 flex flex-wrap gap-2">{a.groups.studio.map((group) => <button key={group.key} onClick={() => drill({studio:[group.key]})} className="focus-ring rounded-full border px-3 py-1.5 text-xs hover:bg-[var(--surface-2)]">{group.key} · {group.leads} leads · {pctStr(group.conversionRate)}</button>)}</div>
         <p className="text-muted mt-3 text-xs">Explore high-volume studios with lower conversion first. Differences may reflect source mix and cohort maturity; small populations are not reliable performance rankings.</p>
       </Card>
@@ -214,7 +214,7 @@ export function Overview({ a, drill, goExplorer }: { a: Analytics; drill: DrillF
           <DonutChart data={a.groups.channel.slice(0, 7).map((g) => ({ key: g.key, value: g.leads }))} onClick={(key) => drill({ channel: [key] })} />
         </Card>
         <Card title="Center performance" subtitle="Leads by studio"><BarRank data={a.groups.studio.slice(0, 10).map((g) => ({ key: g.key, value: g.leads }))} onClick={(key) => drill({ studio: [key] })} /></Card>
-        <Card title="Associate leaderboard" subtitle="Top associates by converted leads"><BarRank color="var(--chart-3)" data={[...a.groups.associate].sort((x, y) => y.converted - x.converted).slice(0, 10).map((g) => ({ key: g.key, value: g.converted }))} onClick={(key) => drill({ associate: [key] })} /></Card>
+        <Card title="Associate leaderboard" subtitle="Top associates by converted leads"><BarRank color="var(--chart-3)" data={[...a.groups.associate].sort((x, y) => y.converted - x.converted).slice(0, 10).map((g) => ({ key: g.key, value: g.converted }))} onClick={(key) => drill({ associate: [key] }, { metric: "converted" })} /></Card>
         <Card title="Stage distribution" subtitle="Where leads currently sit"><BarRank color="var(--chart-5)" data={a.groups.stageName.slice(0, 10).map((g) => ({ key: g.key, value: g.leads }))} onClick={(key) => drill({ stageName: [key] })} /></Card>
         <Card title="LTV distribution" subtitle="Leads by sales since lead date"><BarRank color="var(--chart-4)" data={a.ltvBands.map((b) => ({ key: b.key, value: b.leads }))} height={240} /></Card>
       </div>
@@ -396,7 +396,7 @@ export function FollowUpModule({ a, drill }: { a: Analytics; drill: DrillFn }) {
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <GraphicKpi label="Follow-up coverage" value={pctStr(k.followUpCoverage)} sub="leads with ≥1 recorded FU" icon={<Phone size={14} />} tone="accent" onClick={() => drill({ followUpActivity: "withFollowUps" })} />
+        <GraphicKpi label="Follow-up coverage" value={pctStr(k.followUpCoverage)} sub="leads with ≥1 recorded FU" icon={<Phone size={14} />} tone="accent" onClick={() => drill({}, { title: "All leads", metric: "followUpCoverage" })} />
         <GraphicKpi label="Avg FU / lead" value={num(k.avgFollowUps, 2)} icon={<Phone size={14} />} tone="info" />
         <GraphicKpi label="Avg days to 1st FU" value={days(k.avgDaysToFirstFollowUp)} invert icon={<Timer size={14} />} tone="warning" />
         <GraphicKpi label="Cadence breaks" value={num(ai.summary.overdue + ai.summary.missed)} sub={`${num(ai.summary.missed)} missed`} icon={<AlertTriangle size={14} />} tone="critical" />
@@ -448,8 +448,8 @@ export function RevenueModule({ a, drill }: { a: Analytics; drill: DrillFn }) {
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="LTV distribution"><BarRank color="var(--chart-4)" data={a.ltvBands.map((b) => ({ key: b.key, value: b.leads }))} /></Card>
         <Card title="Time to conversion"><BarRank color="var(--chart-2)" data={a.timeToConv.map((b) => ({ key: b.key, value: b.leads }))} /></Card>
-        <Card title="Commercial value by center"><BarRank money color="var(--chart-5)" data={a.groups.studio.slice(0, 10).map((g) => ({ key: g.key, value: g.ltv }))} onClick={(key) => drill({ studio: [key] })} /></Card>
-        <Card title="Commercial value by source"><BarRank money color="var(--chart-6)" data={a.groups.sourceName.slice(0, 10).map((g) => ({ key: g.key, value: g.ltv }))} onClick={(key) => drill({ sourceName: [key] })} /></Card>
+        <Card title="Commercial value by center"><BarRank money color="var(--chart-5)" data={a.groups.studio.slice(0, 10).map((g) => ({ key: g.key, value: g.ltv }))} onClick={(key) => drill({ studio: [key] }, { metric: "ltv" })} /></Card>
+        <Card title="Commercial value by source"><BarRank money color="var(--chart-6)" data={a.groups.sourceName.slice(0, 10).map((g) => ({ key: g.key, value: g.ltv }))} onClick={(key) => drill({ sourceName: [key] }, { metric: "ltv" })} /></Card>
       </div>
       <Card title="Conversion status breakdown"><GroupTable rows={a.groups.conversionStatus} dimension="Conversion status" field="conversionStatus" /></Card>
     </div>

@@ -475,7 +475,7 @@ function GroupRows({ node, fields, note, expanded, toggle, onLead }: { node: Gro
           <div className="max-h-72 overflow-auto rounded-xl border" style={{ background: "var(--surface)" }}>
             <table className="w-full text-[12px]"><thead className="text-faint text-[10.5px] uppercase"><tr>{["Lead", "Created", "Stage", "Associate", "Conversion", "LTV"].map((h) => <th key={h} className="px-3 py-1.5 text-left">{h}</th>)}</tr></thead>
               <tbody>{node.leads.map((l) => <tr key={l.id + l.rowIndex} className="cursor-pointer border-t hover:bg-[var(--surface-2)]" onClick={() => onLead(l)}><td className="px-3 py-1.5 font-medium">{l.fullName || l.id}</td><td className="num px-3 py-1.5">{fmtDate(l.createdAt)}</td><td className="px-3 py-1.5">{l.stageName}</td><td className="px-3 py-1.5">{l.associate}</td><td className="px-3 py-1.5">{l.conversionStatus}</td><td className="num px-3 py-1.5">{inr(l.ltv)}</td></tr>)}</tbody>
-              <tfoot><tr className="border-t-2 font-semibold"><td className="px-3 py-1.5" colSpan={5}>Total · {num(node.summary.leads)} leads</td><td className="num px-3 py-1.5">{inr(node.summary.ltv)}</td></tr></tfoot>
+              <tfoot><tr className="border-t-2 font-semibold"><td className="px-3 py-1.5" colSpan={5}>{c("leads", `Total · ${num(node.summary.leads)} leads`)}</td><td className="num px-3 py-1.5">{c("ltv", inr(node.summary.ltv))}</td></tr></tfoot>
             </table>
             {node.leads.length >= 200 && <p className="text-faint px-3 py-1.5 text-[11px]">Showing the first 200 leads in this group.</p>}
           </div>
