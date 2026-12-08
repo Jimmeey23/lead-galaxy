@@ -18,6 +18,9 @@ export type Kpis = {
   retentionRate: number;
   avgFollowUps: number;
   avgDaysToFirstFollowUp: number | null;
+  /** Denominators kept so totals across groups/periods can be recomputed exactly. */
+  ttcCount: number;
+  fuCount: number;
 };
 
 const pct = (n: number, d: number) => (d ? (n / d) * 100 : 0);
@@ -69,6 +72,28 @@ export function computeKpis(leads: Lead[]): Kpis {
     retentionRate: pct(retained, trials),
     avgFollowUps: total ? followUps / total : 0,
     avgDaysToFirstFollowUp: fuN ? fuSum / fuN : null,
+    ttcCount: ttcN,
+    fuCount: fuN,
+  };
+}
+
+/** Exact totals for a list of Kpis computed over disjoint lead sets (e.g. periods). */
+export function sumKpis(list: Kpis[]): Kpis {
+  let total = 0, won = 0, converted = 0, trials = 0, retained = 0, purchases = 0, ltv = 0, convLtv = 0, visits = 0;
+  let withFu = 0, followUps = 0, ttcSum = 0, ttcN = 0, fuSum = 0, fuN = 0;
+  for (const k of list) {
+    total += k.totalLeads; won += k.won; converted += k.converted; trials += k.trials; retained += k.retained;
+    purchases += k.purchases; ltv += k.totalLtv; convLtv += k.avgLtvPerConverted * k.converted; visits += k.visits;
+    withFu += (k.followUpCoverage / 100) * k.totalLeads; followUps += k.avgFollowUps * k.totalLeads;
+    if (k.avgTimeToConversion != null) { ttcSum += k.avgTimeToConversion * k.ttcCount; ttcN += k.ttcCount; }
+    if (k.avgDaysToFirstFollowUp != null) { fuSum += k.avgDaysToFirstFollowUp * k.fuCount; fuN += k.fuCount; }
+  }
+  return {
+    totalLeads: total, won, converted, conversionRate: pct(converted, total), trials, trialRate: pct(trials, total),
+    purchases, totalLtv: ltv, avgLtvPerLead: total ? ltv / total : 0, avgLtvPerConverted: converted ? convLtv / converted : 0,
+    visits, avgTimeToConversion: ttcN ? ttcSum / ttcN : null, followUpCoverage: pct(Math.round(withFu), total),
+    retained, retentionRate: pct(retained, trials), avgFollowUps: total ? followUps / total : 0,
+    avgDaysToFirstFollowUp: fuN ? fuSum / fuN : null, ttcCount: ttcN, fuCount: fuN,
   };
 }
 
@@ -88,7 +113,26 @@ export type GroupRow = {
   retentionRate: number;
   followUpCoverage: number;
   avgTimeToConversion: number | null;
+  ttcCount?: number;
 };
+
+/** Exact totals row for GroupRows that partition one lead population. */
+export function totalGroupRow(rows: GroupRow[], key = "Total"): GroupRow {
+  let leads = 0, converted = 0, trials = 0, purchases = 0, ltv = 0, convLtv = 0, visits = 0, retained = 0, withFu = 0, ttcSum = 0, ttcN = 0;
+  for (const r of rows) {
+    leads += r.leads; converted += r.converted; trials += r.trials; purchases += r.purchases; ltv += r.ltv;
+    convLtv += r.avgLtvPerConverted * r.converted; visits += r.visits; retained += r.retained;
+    withFu += (r.followUpCoverage / 100) * r.leads;
+    const n = r.ttcCount ?? r.converted;
+    if (r.avgTimeToConversion != null && n) { ttcSum += r.avgTimeToConversion * n; ttcN += n; }
+  }
+  return {
+    key, leads, converted, conversionRate: pct(converted, leads), trials, trialRate: pct(trials, leads), purchases, ltv,
+    avgLtv: leads ? ltv / leads : 0, avgLtvPerConverted: converted ? convLtv / converted : 0, visits, retained,
+    retentionRate: pct(retained, trials), followUpCoverage: pct(Math.round(withFu), leads),
+    avgTimeToConversion: ttcN ? ttcSum / ttcN : null, ttcCount: ttcN,
+  };
+}
 
 export function groupBy(leads: Lead[], keyFn: (l: Lead) => string): GroupRow[] {
   const map = new Map<string, Lead[]>();
@@ -117,6 +161,7 @@ export function groupBy(leads: Lead[], keyFn: (l: Lead) => string): GroupRow[] {
         retentionRate: k.retentionRate,
         followUpCoverage: k.followUpCoverage,
         avgTimeToConversion: k.avgTimeToConversion,
+        ttcCount: k.ttcCount,
       };
     })
     .sort((a, b) => b.leads - a.leads);

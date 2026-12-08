@@ -261,6 +261,14 @@ function SmallMatrix({ rows, onDrill }: { rows: { key: string; leads: number; co
             </tr>
           ))}
         </tbody>
+        <tfoot>{(() => { const t = rows.reduce((a, r) => ({ leads: a.leads + r.leads, converted: a.converted + r.converted, ltv: a.ltv + r.ltv }), { leads: 0, converted: 0, ltv: 0 }); return (
+          <tr className="sticky bottom-0 z-10 border-t-2 font-semibold" style={{ background: "var(--surface-2)" }}>
+            <td className="py-1.5 pr-2">Total{rows.length > 40 ? ` · all ${rows.length}` : ""}</td>
+            <td className="num py-1.5 text-right">{t.leads.toLocaleString()}</td>
+            <td className="num py-1.5 text-right">{t.converted.toLocaleString()}</td>
+            <td className="num py-1.5 text-right">{(t.leads ? (t.converted / t.leads) * 100 : 0).toFixed(1)}%</td>
+            <td className="num py-1.5 text-right">₹{Math.round(t.ltv).toLocaleString("en-IN")}</td>
+          </tr>); })()}</tfoot>
       </table>
     </div>
   );

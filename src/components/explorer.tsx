@@ -324,6 +324,10 @@ export function LeadExplorer() {
                 </tr>
               </thead>
               <tbody>{data.groups.map((g) => <GroupRows key={g.path} node={g} expanded={expanded} toggle={(p) => setExpanded((e) => (e.includes(p) ? e.filter((x) => x !== p) : [...e, p]))} onLead={setDetail} />)}</tbody>
+              <tfoot><tr className="sticky bottom-0 z-10 border-t-2 font-semibold" style={{ background: "var(--surface-2)" }}>
+                <td className="px-4 py-2">Total</td>
+                <td className="num px-3 py-2 text-right">{num(data.summary.leads)}</td><td className="num px-3 py-2 text-right">{num(data.summary.converted)}</td><td className="num px-3 py-2 text-right">{pctStr(data.summary.conversionRate)}</td><td className="num px-3 py-2 text-right">{num(data.summary.trials)}</td><td className="num px-3 py-2 text-right">{num(data.summary.purchases)}</td><td className="num px-3 py-2 text-right">{inrCompact(data.summary.ltv)}</td><td className="num px-3 py-2 text-right">{inrCompact(data.summary.avgLtv)}</td><td className="num px-3 py-2 text-right">{num(data.summary.visits)}</td>
+              </tr></tfoot>
             </table>
           </div>
         </Card>
@@ -384,7 +388,7 @@ export function LeadExplorer() {
                           <div className="grid gap-4 md:grid-cols-2">
                             <div>
                               <p className="text-faint mb-1.5 text-[11px] font-semibold uppercase">Follow-up records (inline editable above)</p>
-                              <table className="w-full text-[12px]"><tbody>{l.followUps.map((f, i) => <tr key={i} className="border-t"><td className="py-1 pr-3 font-medium">FU {i + 1}</td><td className="num py-1 pr-3">{f.date ? fmtDate(f.date) : "—"}</td><td className="text-muted py-1">{f.comment || "—"}</td></tr>)}</tbody></table>
+                              <table className="w-full text-[12px]"><tbody>{l.followUps.map((f, i) => <tr key={i} className="border-t"><td className="py-1 pr-3 font-medium">FU {i + 1}</td><td className="num py-1 pr-3">{f.date ? fmtDate(f.date) : "—"}</td><td className="text-muted py-1">{f.comment || "—"}</td></tr>)}</tbody><tfoot><tr className="border-t-2 font-semibold"><td className="py-1 pr-3" colSpan={3}>Total · {l.followUps.filter((f) => f.date || f.comment).length} follow-ups</td></tr></tfoot></table>
                               {l.crossSheetFlags?.length ? <div className="mt-2 flex flex-wrap gap-1">{l.crossSheetFlags.map((f) => <Chip key={f} tone="critical"><ShieldAlert size={10} /> {f}</Chip>)}</div> : null}
                             </div>
                             <div>
@@ -409,6 +413,14 @@ export function LeadExplorer() {
                   );
                 })}
               </tbody>
+              <tfoot><tr className="sticky bottom-0 z-20 border-t-2 font-semibold" style={{ background: "var(--surface-2)" }}>
+                <td className="sticky left-0 z-30 px-3 py-2 whitespace-nowrap" style={{ background: "var(--surface-2)", width: 76 }}>Total</td>
+                {ordered.map((c, i) => {
+                  const totals: Record<string, string> = { ltv: inr(data.summary.ltv), visits: num(data.summary.visits), purchases: num(data.summary.purchases) };
+                  const isPinned = pinned.includes(c.key);
+                  return <td key={c.key} className={cx("truncate px-3 py-2", c.align === "right" && "num text-right", isPinned && "sticky z-20")} style={{ width: w(c), maxWidth: w(c), left: isPinned ? offsets[c.key] - w(c) : undefined, background: "var(--surface-2)" }}>{totals[c.key] ?? (i === 0 ? `${num(data.total)} leads (all pages)` : "")}</td>;
+                })}
+              </tr></tfoot>
             </table>
             {!rows.length && !loading && <EmptyState title="No leads match the current filters" description="Loosen a filter or reset the view to see records again." icon={<Database size={18} />} />}
           </div>
@@ -454,6 +466,7 @@ function GroupRows({ node, expanded, toggle, onLead }: { node: GroupNode; expand
           <div className="max-h-72 overflow-auto rounded-xl border" style={{ background: "var(--surface)" }}>
             <table className="w-full text-[12px]"><thead className="text-faint text-[10.5px] uppercase"><tr>{["Lead", "Created", "Stage", "Associate", "Conversion", "LTV"].map((h) => <th key={h} className="px-3 py-1.5 text-left">{h}</th>)}</tr></thead>
               <tbody>{node.leads.map((l) => <tr key={l.id + l.rowIndex} className="cursor-pointer border-t hover:bg-[var(--surface-2)]" onClick={() => onLead(l)}><td className="px-3 py-1.5 font-medium">{l.fullName || l.id}</td><td className="num px-3 py-1.5">{fmtDate(l.createdAt)}</td><td className="px-3 py-1.5">{l.stageName}</td><td className="px-3 py-1.5">{l.associate}</td><td className="px-3 py-1.5">{l.conversionStatus}</td><td className="num px-3 py-1.5">{inr(l.ltv)}</td></tr>)}</tbody>
+              <tfoot><tr className="border-t-2 font-semibold"><td className="px-3 py-1.5" colSpan={5}>Total · {num(node.summary.leads)} leads</td><td className="num px-3 py-1.5">{inr(node.summary.ltv)}</td></tr></tfoot>
             </table>
             {node.leads.length >= 200 && <p className="text-faint px-3 py-1.5 text-[11px]">Showing the first 200 leads in this group.</p>}
           </div>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { Kpis, PeriodMetrics } from "@/lib/metrics";
+import { sumKpis, type Kpis, type PeriodMetrics } from "@/lib/metrics";
 import { days, fmtDate, inr, num, pctStr } from "@/lib/format";
 import { Card } from "./ui";
 
@@ -25,8 +25,12 @@ const metrics: { key: keyof Kpis; label: string; kind: "count" | "rate" | "money
   { key: "avgDaysToFirstFollowUp", label: "Avg first follow-up delay", kind: "days" },
 ];
 
+const fmtMetric = (kind: (typeof metrics)[number]["kind"], value: number | null) =>
+  kind === "money" ? inr(value) : kind === "rate" ? pctStr(value) : kind === "days" ? days(value) : num(value, kind === "average" ? 1 : 0);
+
 function PeriodTable({ rows, weekly }: { rows: PeriodMetrics[]; weekly: boolean }) {
   const [changes, setChanges] = useState(true);
+  const total = sumKpis(rows.map((r) => r.kpis));
   return <Card title={weekly ? "Week-on-week metrics" : "Month-on-month metrics"} subtitle={weekly ? "Monday–Sunday weeks · all active filters apply" : "Calendar months · all active filters apply"}>
     <p className="text-muted mb-3 text-xs">Grouped by lead creation date. Outcomes and lifetime values reflect the latest synced data for each cohort, rather than activity occurring in that period. Boundary periods may be partial; leads without a creation date are excluded.</p>
     <label className="mb-3 flex items-center gap-2 text-xs"><input type="checkbox" checked={changes} onChange={(event) => setChanges(event.target.checked)} />Show change from previous calendar {weekly ? "week" : "month"}</label>
@@ -49,6 +53,7 @@ function PeriodTable({ rows, weekly }: { rows: PeriodMetrics[]; weekly: boolean 
             return <td key={metric.key} className="num p-3 text-right">{formatted}{changes && <span className="text-muted mt-1 block text-[10px]">{change}</span>}</td>;
           })}</tr>;
         })}</tbody>
+        <tfoot><tr className="sticky bottom-0 z-20 border-t-2 font-semibold" style={{ background: "var(--surface-2)" }}><th scope="row" className="sticky left-0 z-30 p-3 text-left" style={{ background: "var(--surface-2)" }}>Total · {rows.length} {weekly ? "weeks" : "months"}</th>{metrics.map((metric) => <td key={metric.key} className="num p-3 text-right">{fmtMetric(metric.kind, total[metric.key])}</td>)}</tr></tfoot>
       </table>
     </div>}
     {changes && <p className="text-muted mt-2 text-[11px]">Rates show percentage-point changes (pp); other metrics show percentage changes. New means the prior value was zero. — means no comparison is available.</p>}

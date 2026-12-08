@@ -25,6 +25,7 @@ import { Button, Card, Chip, EmptyState, GraphicKpi, Kpi, MultiSelect, Select, S
 import { BarRank, DonutChart, PALETTE, ScatterPlot, TrendChart } from "./charts";
 import { cx, days, inr, inrCompact, num, pctStr } from "@/lib/format";
 import type { GroupRow, Insight, Kpis } from "@/lib/metrics";
+import { totalGroupRow } from "@/lib/metrics";
 import { PeriodTables } from "./period-tables";
 import { AdCreativeTable, ReconciliationPanel, StudioStageTable } from "./report";
 import type { FilterState, CrossSheetMeta } from "@/lib/types";
@@ -109,6 +110,7 @@ export function GroupTable({
     [rows, sortKey, dir, limit, min],
   );
   const maxLeads = Math.max(1, ...data.map((d) => d.leads));
+  const total = useMemo(() => totalGroupRow(rows), [rows]);
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -140,6 +142,10 @@ export function GroupTable({
               </tr>
             ))}
           </tbody>
+          <tfoot><tr className="sticky bottom-0 z-10 border-t-2 font-semibold" style={{ background: "var(--surface-2)" }}>
+            <td className="px-3 py-2.5">Total{data.length < rows.length ? ` · all ${rows.length} groups` : ""}</td>
+            {METRIC_COLS.map((c) => <td key={String(c.key)} className="num px-3 py-2.5 text-right whitespace-nowrap">{c.fmt((total[c.key] ?? null) as number | null)}</td>)}
+          </tr></tfoot>
         </table>
         {!data.length && <EmptyState title="No groups in this population" icon={<Info size={17} />} />}
       </div>
@@ -343,8 +349,8 @@ export function DimensionModule({
         {selected.length < 2 ? <EmptyState title="Pick at least two groups" description="Use the selector above to compare performance side by side." icon={<TrendingUp size={17} />} /> : (
           <div className="overflow-auto">
             <table className="w-full text-[12.5px]">
-              <thead><tr className="text-faint text-[10.5px] uppercase"><th className="px-3 py-2 text-left">Metric</th>{selected.map((s) => <th key={s.key} className="px-3 py-2 text-right">{s.key}</th>)}</tr></thead>
-              <tbody>{METRIC_COLS.map((c) => { const best = Math.max(...selected.map((s) => (s[c.key] ?? 0) as number)); return <tr key={String(c.key)} className="border-t"><td className="px-3 py-2">{c.label}</td>{selected.map((s) => { const v = (s[c.key] ?? 0) as number; return <td key={s.key} className="num px-3 py-2 text-right" style={v === best && best > 0 ? { color: "var(--positive)", fontWeight: 600 } : undefined}>{c.fmt(v)}</td>; })}</tr>; })}</tbody>
+              <thead><tr className="text-faint text-[10.5px] uppercase"><th className="px-3 py-2 text-left">Metric</th>{selected.map((s) => <th key={s.key} className="px-3 py-2 text-right">{s.key}</th>)}<th className="px-3 py-2 text-right">Total</th></tr></thead>
+              <tbody>{METRIC_COLS.map((c) => { const best = Math.max(...selected.map((s) => (s[c.key] ?? 0) as number)); return <tr key={String(c.key)} className="border-t"><td className="px-3 py-2">{c.label}</td>{selected.map((s) => { const v = (s[c.key] ?? 0) as number; return <td key={s.key} className="num px-3 py-2 text-right" style={v === best && best > 0 ? { color: "var(--positive)", fontWeight: 600 } : undefined}>{c.fmt(v)}</td>; })}<td className="num border-l px-3 py-2 text-right font-semibold">{c.fmt((totalGroupRow(selected)[c.key] ?? null) as number | null)}</td></tr>; })}</tbody>
             </table>
           </div>
         )}
@@ -408,6 +414,7 @@ export function FollowUpModule({ a, drill }: { a: Analytics; drill: (p: Partial<
           <table className="w-full text-[12.5px]">
             <thead style={{ background: "var(--surface-2)" }}><tr className="text-faint text-[10.5px] uppercase">{["Lead", "Created", "Associate", "Center", "Stage", "Follow-ups", "Visits"].map((h) => <th key={h} className="px-3 py-2 text-left">{h}</th>)}</tr></thead>
             <tbody>{a.followUp.needsAttention.map((l) => <tr key={l.id} className="border-t hover:bg-[var(--surface-2)]"><td className="px-3 py-2 font-medium">{l.fullName || l.id}</td><td className="num px-3 py-2">{l.createdAt ?? "—"}</td><td className="px-3 py-2">{l.associate}</td><td className="px-3 py-2">{l.center}</td><td className="px-3 py-2">{l.stageName}</td><td className="num px-3 py-2">{l.followUpCount}</td><td className="num px-3 py-2">{num(l.visits)}</td></tr>)}</tbody>
+            <tfoot><tr className="sticky bottom-0 z-10 border-t-2 font-semibold" style={{ background: "var(--surface-2)" }}><td className="px-3 py-2">Total · {num(a.followUp.needsAttention.length)} leads</td><td /><td /><td /><td /><td className="num px-3 py-2">{num(a.followUp.needsAttention.reduce((n, l) => n + l.followUpCount, 0))}</td><td className="num px-3 py-2">{num(a.followUp.needsAttention.reduce((n, l) => n + (l.visits ?? 0), 0))}</td></tr></tfoot>
           </table>
           {!a.followUp.needsAttention.length && <EmptyState title="No at-risk leads in this population" icon={<BadgeCheck size={17} />} />}
         </div>
@@ -493,6 +500,7 @@ export function QualityModule({ a }: { a: Analytics }) {
                   );
                 })}
               </tbody>
+              <tfoot><tr className="sticky bottom-0 z-10 border-t-2 font-semibold" style={{ background: "var(--surface-2)" }}><td className="px-3 py-2" colSpan={6}>Total · {num(a.ai.discrepancies.length)} discrepancies{a.ai.discrepancies.length > 100 ? " (first 100 shown)" : ""}</td></tr></tfoot>
             </table>
           </div>
         </Card>

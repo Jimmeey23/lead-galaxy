@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, AlertTriangle, ImageOff } from "lucide-react";
 import { Card, Chip } from "./ui";
 import { fmtDate, inrCompact, num, pctStr } from "@/lib/format";
-import type { GroupRow, StudioStageRow } from "@/lib/metrics";
+import { totalGroupRow, type GroupRow, type StudioStageRow } from "@/lib/metrics";
 import type { ReconRow } from "@/lib/reconcile";
 import type { FilterState } from "@/lib/types";
 
@@ -194,6 +194,11 @@ export function AdCreativeTable({ ads, drill }: { ads: AdRow[]; drill: (p: Parti
             })}
             {!tagged.length && <tr><td colSpan={8} className="text-muted px-3 py-6 text-center">No ad-tagged leads in this period.</td></tr>}
           </tbody>
+          <tfoot>{(() => { const t = totalGroupRow(tagged); return (
+            <tr className="sticky bottom-0 z-10 border-t-2 font-semibold" style={{ background: "var(--surface-2)" }}>
+              <td className="px-3 py-2" colSpan={3}>Total · {num(tagged.length)} ads</td>
+              <td className="num px-3 py-2 text-right">{num(t.leads)}</td><td className="num px-3 py-2 text-right">{num(t.trials)}</td><td className="num px-3 py-2 text-right">{num(t.converted)}</td><td className="num px-3 py-2 text-right">{pctStr(t.conversionRate)}</td><td className="num px-3 py-2 text-right">{inrCompact(t.ltv)}</td>
+            </tr>); })()}</tfoot>
         </table>
       </div>
     </Card>

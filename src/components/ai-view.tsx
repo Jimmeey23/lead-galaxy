@@ -103,6 +103,7 @@ export function AIView({ a, drill, onOpenLead }: { a: Analytics; drill: (p: Part
                     </tr>
                   ))}
                 </tbody>
+                <tfoot><tr className="sticky bottom-0 z-10 border-t-2 font-semibold" style={{ background: "var(--surface-2)" }}><td className="px-3 py-2" colSpan={4}>Total · {ai.discrepancies.length.toLocaleString()} discrepancies{ai.discrepancies.length > 120 ? " (first 120 shown)" : ""}</td></tr></tfoot>
               </table>
             </div>
           ) : <EmptyState title="No discrepancies in this population" description="Sales and visit truth align with the Leads sheet here." icon={<ShieldAlert size={17} />} />}
@@ -125,6 +126,7 @@ export function AIView({ a, drill, onOpenLead }: { a: Analytics; drill: (p: Part
                     </tr>
                   ))}
                 </tbody>
+                <tfoot><tr className="sticky bottom-0 z-10 border-t-2 font-semibold" style={{ background: "var(--surface-2)" }}><td className="px-3 py-2" colSpan={4}>Total · {ai.anomalies.length.toLocaleString()} anomalies{ai.anomalies.length > 120 ? " (first 120 shown)" : ""}</td></tr></tfoot>
               </table>
             </div>
           ) : <EmptyState title="No anomalies detected" icon={<Zap size={17} />} />}
@@ -215,6 +217,11 @@ function LeadAITable({
             </tr>
           ))}
         </tbody>
+        <tfoot><tr className="sticky bottom-0 z-10 border-t-2 font-semibold" style={{ background: "var(--surface-2)" }}>
+          <td className="px-3 py-2" colSpan={4}>Total · {rows.length.toLocaleString()} leads{rows.length > 80 ? " (first 80 shown)" : ""}</td>
+          <td className="num px-3 py-2 text-right" title="Average risk score">avg {(rows.reduce((n, r) => n + r.riskScore, 0) / rows.length).toFixed(0)}</td>
+          <td className="num px-3 py-2 text-right" title="Average opportunity score">avg {(rows.reduce((n, r) => n + r.opportunityScore, 0) / rows.length).toFixed(0)}</td>
+        </tr></tfoot>
       </table>
     </div>
   );
