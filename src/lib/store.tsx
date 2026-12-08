@@ -12,10 +12,12 @@ import type { FilterState } from "./types";
 
 export const DEFAULT_FILTERS: FilterState = {
   dateDimension: "createdAt",
-  preset: "All Time",
+  preset: "This Month",
   compare: "previous",
   search: "",
   center: [],
+  studio: [],
+  stageGroup: [],
   associate: [],
   sourceName: [],
   channel: [],

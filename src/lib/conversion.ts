@@ -1,5 +1,5 @@
 /** Canonical lead conversion: exact Member ID + eligible sale on or after creation day. */
-export const CONVERSION_RULE_VERSION = "member-eligible-sale-v5";
+export const CONVERSION_RULE_VERSION = "member-eligible-sale-v6";
 export const CONVERSION_DEFINITION = "Converted only when the same Member ID has a succeeded, non-voided, positive-value sale on or after the lead creation date. Excludes the purchase that paid for the trial-completing visit (same membership bought on or before that visit; later repurchases count), retail, money-credit products, 2-for-1, Intro Pack, Copper & Cloves Single Class Package and Copper + Cloves Credit. Email and source conversion labels/dates do not establish conversion; same-day purchases qualify.";
 
 export type ConversionSale = { memberId: string; date: string; value: number; membershipNames?: string[] };

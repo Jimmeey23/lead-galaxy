@@ -36,6 +36,7 @@ import {
 import { AIView } from "@/components/ai-view";
 import { SettingsModule } from "@/components/settings";
 import { LeadDrawer } from "@/components/lead-drawer";
+import { AdCreativeTable } from "@/components/report";
 import { Card, EmptyState, Button } from "@/components/ui";
 import { cx } from "@/lib/format";
 import type { FilterState } from "@/lib/types";
@@ -213,9 +214,9 @@ function Shell() {
               {module === "explorer" && <LeadExplorer />}
               {module === "funnel" && <FunnelModule a={data} drill={drill} />}
               {module === "associate" && <DimensionModule a={data} title="Associate performance" dimensionKey="associate" label="Associate" drill={drill} />}
-              {module === "center" && <DimensionModule a={data} title="Centre performance" dimensionKey="center" label="Centre" drill={drill} />}
+              {module === "center" && <DimensionModule a={data} title="Studio performance" dimensionKey="studio" label="Studio" drill={drill} />}
               {module === "source" && <DimensionModule a={data} title="Source & platform performance" dimensionKey="sourceName" label="Source" drill={drill} extra={<div className="grid gap-4 lg:grid-cols-2"><Card title="Channel performance"><SmallMatrix rows={data.groups.channel} onDrill={(k) => drill({ channel: [k] })} /></Card><Card title="UTM source performance"><SmallMatrix rows={data.groups.utmSource} onDrill={(k) => drill({ utmSource: [k] })} /></Card></div>} />}
-              {module === "campaign" && <DimensionModule a={data} title="Campaign intelligence" dimensionKey="utmCampaign" label="Campaign" drill={drill} extra={<div className="grid gap-4 lg:grid-cols-2"><Card title="UTM medium"><SmallMatrix rows={data.groups.utmMedium} onDrill={(k) => drill({ utmMedium: [k] })} /></Card><Card title="UTM content"><SmallMatrix rows={data.groups.utmContent} /></Card><Card title="UTM term"><SmallMatrix rows={data.groups.utmTerm} /></Card><Card title="Channel → campaign contribution"><SmallMatrix rows={data.groups.channel} onDrill={(k) => drill({ channel: [k] })} /></Card></div>} />}
+              {module === "campaign" && <DimensionModule a={data} title="Campaign intelligence" dimensionKey="utmCampaign" label="Campaign" drill={drill} extra={<><AdCreativeTable ads={data.ads} drill={drill} /><div className="grid gap-4 lg:grid-cols-2"><Card title="UTM medium"><SmallMatrix rows={data.groups.utmMedium} onDrill={(k) => drill({ utmMedium: [k] })} /></Card><Card title="UTM content"><SmallMatrix rows={data.groups.utmContent} /></Card><Card title="UTM term"><SmallMatrix rows={data.groups.utmTerm} /></Card><Card title="Channel → campaign contribution"><SmallMatrix rows={data.groups.channel} onDrill={(k) => drill({ channel: [k] })} /></Card></div></>} />}
               {module === "followup" && <FollowUpModule a={data} drill={drill} />}
               {module === "revenue" && <RevenueModule a={data} drill={drill} />}
               {module === "lifecycle" && <LifecycleModule a={data} drill={drill} />}

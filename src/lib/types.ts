@@ -30,6 +30,26 @@ export type Lead = {
   conversionStatus: string;
   retentionStatus: string;
   // derived
+  /** Canonical studio (see scope.ts). */
+  studio: string;
+  /** One of six reporting stage groups. */
+  stageGroup: string;
+  /** In website reporting scope. */
+  website: boolean;
+  /** Original sheet Created At before the Momence IST date override. */
+  rawCreatedAt?: string | null;
+  /** True when this lead's date/stage came from the Momence API. */
+  momenceVerified?: boolean;
+  /** Original sheet Source Name before Momence override. */
+  rawSourceName?: string;
+  /** Original sheet Stage Name before Momence override. */
+  rawStageName?: string;
+  /** Momence API loaded for this host and this ID was not found there. Excluded from reports. */
+  momenceMissing?: boolean;
+  /** False for leads that exist in Momence but not yet in the leads sheet. */
+  inSheet?: boolean;
+  /** Succeeded sales for this Member ID across all time (LTV is since lead creation). */
+  lifetimeLtv?: number | null;
   converted: boolean;
   won: boolean;
   trialCompletedAt?: string | null;
@@ -72,6 +92,8 @@ export type FilterState = {
   compare?: string; // none | previous | lastMonth | lastYear
   search?: string;
   center?: string[];
+  studio?: string[];
+  stageGroup?: string[];
   associate?: string[];
   sourceName?: string[];
   channel?: string[];
@@ -107,6 +129,7 @@ export type CrossSheetMeta = {
   salesRows: number;
   checkinRows: number;
   matchedLeads: number;
+  unmatchedSalesRows?: number;
   enrichedLeads: number;
   totalLtv: number;
   totalVisits: number;

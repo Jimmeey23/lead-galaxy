@@ -65,7 +65,8 @@ export function computeKpis(leads: Lead[]): Kpis {
     avgTimeToConversion: ttcN ? ttcSum / ttcN : null,
     followUpCoverage: pct(withFu, total),
     retained,
-    retentionRate: pct(retained, converted),
+    // Retained requires a completed trial, so the rate is over trial completers.
+    retentionRate: pct(retained, trials),
     avgFollowUps: total ? followUps / total : 0,
     avgDaysToFirstFollowUp: fuN ? fuSum / fuN : null,
   };
@@ -159,21 +160,20 @@ export function funnelStages(leads: Lead[]) {
   ).length;
   const trials = leads.filter((l) => l.tried).length;
   const converted = leads.filter((l) => l.converted).length;
-  const purchased = leads.filter((l) => (l.purchases ?? 0) > 0).length;
   const retained = leads.filter((l) => l.retained).length;
+  // Trial → Returned is a strict subset; Converted is independent of the trial path.
   const stages = [
     { stage: "Leads Created", value: total },
     { stage: "Engaged / Followed Up", value: contacted },
-    { stage: "Trial Participation", value: trials },
-    { stage: "Converted", value: converted },
-    { stage: "Purchased", value: purchased },
-    { stage: "Retained", value: retained },
+    { stage: "Trial Completed", value: trials },
+    { stage: "Returned after trial (retained)", value: retained },
+    { stage: "Converted (eligible sale)", value: converted },
   ];
   return stages.map((s, i) => ({
     ...s,
     ofTotal: pct(s.value, total),
-    stepRate: i === 0 ? 100 : pct(s.value, stages[i - 1].value),
-    dropOff: i === 0 ? 0 : stages[i - 1].value - s.value,
+    stepRate: i === 0 ? 100 : i === 3 ? pct(s.value, stages[2].value) : pct(s.value, total),
+    dropOff: i === 3 ? stages[2].value - s.value : total - s.value,
   }));
 }
 
@@ -427,4 +427,40 @@ export function periodMetrics(leads: Lead[], granularity: "month" | "week"): Per
     else cursor.setUTCDate(cursor.getUTCDate() + 7);
   }
   return result;
+}
+
+import { STAGE_GROUPS, STUDIO_ORDER } from "./scope";
+
+export type StudioStageRow = {
+  studio: string;
+  leads: number;
+  momenceVerified: number;
+  stages: Record<string, number>;
+  trials: number;
+  converted: number;
+  conversionRate: number;
+  won: number;
+};
+
+/** Leads per studio with the six stage-group breakdown. Stage columns always sum to `leads`. */
+export function studioStageSummary(leads: Lead[]): { rows: StudioStageRow[]; total: StudioStageRow } {
+  const blank = (studio: string): StudioStageRow => ({ studio, leads: 0, momenceVerified: 0, stages: Object.fromEntries(STAGE_GROUPS.map((g) => [g, 0])), trials: 0, converted: 0, conversionRate: 0, won: 0 });
+  const map = new Map<string, StudioStageRow>();
+  const total = blank("Total");
+  for (const l of leads) {
+    const r = map.get(l.studio) ?? blank(l.studio);
+    map.set(l.studio, r);
+    for (const t of [r, total]) {
+      t.leads++;
+      if (l.momenceVerified) t.momenceVerified++;
+      t.stages[l.stageGroup] = (t.stages[l.stageGroup] ?? 0) + 1;
+      if (l.tried) t.trials++;
+      if (l.converted) t.converted++;
+      if (l.won) t.won++;
+    }
+  }
+  const order = (s: string) => { const i = STUDIO_ORDER.indexOf(s); return i < 0 ? 99 : i; };
+  const rows = [...map.values()].sort((a, b) => order(a.studio) - order(b.studio) || b.leads - a.leads);
+  for (const r of [...rows, total]) r.conversionRate = pct(r.converted, r.leads);
+  return { rows, total };
 }

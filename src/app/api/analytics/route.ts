@@ -1,7 +1,9 @@
 import { CONVERSION_RULE_VERSION, CONVERSION_DEFINITION } from "@/lib/conversion";
 import { NextResponse } from "next/server";
 import { getLeads } from "@/lib/sheet";
-import { applyFilters, comparisonRange, resolveRange, todayIST } from "@/lib/filters";
+import { applyFilters, comparisonRange, inScope, resolveRange, todayIST } from "@/lib/filters";
+import { adKey, STAGE_GROUPS, WEBSITE_SCOPE_LABEL } from "@/lib/scope";
+import { reconcile } from "@/lib/reconcile";
 import {
   buildInsights,
   computeKpis,
@@ -9,6 +11,7 @@ import {
   groupBy,
   timeSeries,
   periodMetrics,
+  studioStageSummary,
 } from "@/lib/metrics";
 import { analyze } from "@/lib/ai";
 import { getCadence } from "@/lib/cadence";
@@ -27,6 +30,8 @@ function facets(leads: Lead[]) {
     [...new Set(leads.map(fn).filter(Boolean))].sort();
   return {
     center: uniq((l) => l.center),
+    studio: uniq((l) => l.studio),
+    stageGroup: [...STAGE_GROUPS],
     associate: uniq((l) => l.associate),
     sourceName: uniq((l) => l.sourceName),
     channel: uniq((l) => l.channel),
@@ -101,15 +106,11 @@ function quality(leads: Lead[]) {
     { key: "Missing center", test: (l: Lead) => l.center === "Unassigned" },
     { key: "Missing attribution", test: (l: Lead) => !l.utmSource && !l.utmCampaign },
     { key: "No contact details", test: (l: Lead) => !l.phone && !l.email },
-    {
-      key: "Conflicting lifecycle status",
-      test: (l: Lead) =>
-        l.issues.some((i) => i.includes("Retained but") || i.includes("Revenue recorded")),
-    },
-    {
-      key: "Converted without date",
-      test: (l: Lead) => l.issues.includes("Converted without conversion date"),
-    },
+    { key: "Stage 'Membership Sold' but no eligible sale", test: (l: Lead) => l.won && !l.converted },
+    { key: "Eligible sale but stage not 'Membership Sold'", test: (l: Lead) => l.converted && !l.won },
+    { key: "In Momence, not yet in leads sheet", test: (l: Lead) => l.inSheet === false },
+    { key: "Not verified against Momence", test: (l: Lead) => !l.momenceVerified },
+    { key: "Missing Member ID on converted-stage lead", test: (l: Lead) => l.won && !l.memberId },
     { key: "Invalid numeric values", test: (l: Lead) => (l.ltv ?? 0) < 0 || (l.visits ?? 0) < 0 },
     { key: "Incomplete follow-up record", test: (l: Lead) => l.issues.includes("Follow-up comment without date") },
   ];
@@ -179,26 +180,39 @@ export async function POST(req: Request) {
   }));
 
   const ai = analyze(rows, cadenceConfig);
-  if (facetCache?.version !== cache.version) facetCache = { version: cache.version, value: facets(cache.leads) };
+  if (facetCache?.version !== cache.version) facetCache = { version: cache.version, value: facets(cache.leads.filter(inScope)) };
+  const mom = cache.momence;
+  const recon = mom?.hosts.length ? reconcile(cache.leads, mom.rows, range, f.studio) : null;
+  const adGroups = groupBy(rows, (l) => adKey(l).key).map((g) => {
+    const sample = rows.find((l) => adKey(l).key === g.key);
+    return { ...g, adId: sample ? adKey(sample).adId : null, campaign: sample?.utmCampaign ?? "" };
+  });
   const json = JSON.stringify({
     meta: {
       conversionRuleVersion: CONVERSION_RULE_VERSION,
       conversionDefinition: CONVERSION_DEFINITION,
       syncedAt: cache.syncedAt,
-      totalRows: cache.leads.length,
+      totalRows: cache.leads.filter(inScope).length,
       filteredRows: rows.length,
       range,
       error: cache.error,
       crossSheet: cache.crossSheet ?? null,
       cadence: cadenceConfig,
+      scope: WEBSITE_SCOPE_LABEL,
+      momence: mom ? { hosts: mom.hosts, missing: mom.missing, errors: mom.errors, fetchedAt: mom.fetchedAt } : null,
     },
+    studioSummary: studioStageSummary(rows),
+    reconciliation: recon,
+    ads: adGroups,
     kpis,
     compare,
     series: timeSeries(rows, g),
     periods: { month: periodMetrics(rows, "month"), week: periodMetrics(rows, "week") },
     funnel: funnelStages(rows),
     groups: {
+      studio: groupBy(rows, (l) => l.studio),
       center: groupBy(rows, (l) => l.center),
+      stageGroup: groupBy(rows, (l) => l.stageGroup),
       associate: groupBy(rows, (l) => l.associate),
       sourceName: groupBy(rows, (l) => l.sourceName),
       sourceId: groupBy(rows, (l) => l.sourceId || "Unknown"),

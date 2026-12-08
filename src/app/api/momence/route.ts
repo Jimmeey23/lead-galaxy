@@ -78,7 +78,7 @@ async function pushOne(lead: Lead, patch: Record<string, string>) {
       ok: false,
       status: 0,
       message:
-        "MOMENCE_ALL_COOKIES is not configured — the change was applied locally only and was not sent to Momence.",
+        "MOMENCE_ALL_COOKIES is not configured — the change was not saved (Momence is the source of truth).",
       localOnly: true,
     };
   }
@@ -136,8 +136,8 @@ export async function PUT(req: Request) {
       continue;
     }
     const r = await pushOne(lead, u.patch);
-    // optimistic local cache update so the UI reconciles immediately
-    patchLead(u.id, u.patch as unknown as Partial<Lead>);
+    // Momence is the source of truth: only reflect the edit locally once Momence accepted it.
+    if (r.ok) patchLead(u.id, u.patch as unknown as Partial<Lead>);
     results.push(r);
   }
   return NextResponse.json({

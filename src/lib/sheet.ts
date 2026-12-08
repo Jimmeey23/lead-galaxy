@@ -1,5 +1,6 @@
 import { firstConversionSale, CONVERSION_RULE_VERSION, isWonStage } from "./conversion";
 import { resolveMomenceHost } from "./momence-host";
+import { associateStudioMap, canonicalStageLabel, isWebsiteSource, resolveStudio, stageGroup } from "./scope";
 import type { Lead } from "./types";
 
 const SHEET_ID =
@@ -172,6 +173,7 @@ export function normalise(rows: string[][]): { leads: Lead[]; headers: string[] 
   };
   const get = (r: string[], i: number) => (i >= 0 ? r[i] : "");
   const seen = new Map<string, number>();
+  const stageLabels = new Map<string, string>();
   const leads: Lead[] = [];
   for (let r = 1; r < rows.length; r++) {
     const row = rows[r];
@@ -225,7 +227,11 @@ export function normalise(rows: string[][]): { leads: Lead[]; headers: string[] 
       memberId: cleanStr(get(row, I.memberId)),
       convertedAt: null,
       rawConvertedAt: convertedAt,
-      stageName: cleanStr(get(row, I.stage)) || "Unknown",
+      stageName: canonicalStageLabel(cleanStr(get(row, I.stage)), stageLabels),
+      stageGroup: stageGroup(cleanStr(get(row, I.stage))),
+      studio: "",
+      website: isWebsiteSource(cleanStr(get(row, I.sourceName))),
+      rawCreatedAt: createdAt,
       associate: cleanStr(get(row, I.associate)) || "Unassigned",
       remarks: cleanStr(get(row, I.remarks)),
       followUps,
@@ -265,6 +271,8 @@ export function normalise(rows: string[][]): { leads: Lead[]; headers: string[] 
       crossSheetFlags: [],
     });
   }
+  const byAssociate = associateStudioMap(leads);
+  for (const l of leads) l.studio = resolveStudio(l, byAssociate);
   // mark the first occurrence of duplicated IDs too
   const dupIds = new Set([...seen.entries()].filter(([, c]) => c > 1).map(([k]) => k));
   for (const l of leads)
@@ -284,6 +292,7 @@ type Cache = {
   /** Bumped whenever lead data changes; keys derived-response caches. */
   version: number;
   crossSheet?: import("./types").CrossSheetMeta | null;
+  momence?: Awaited<ReturnType<typeof import("./momence-api").getMomenceLeads>> | null;
 };
 const g = globalThis as unknown as { __leadCache?: Cache };
 const cache: Cache =
@@ -303,10 +312,9 @@ export function enrichWithCrossSheet(
   let totalLtv = 0;
   let totalVisits = 0;
   for (const l of leads) {
-    const k1 = l.memberId ? l.memberId : "";
-    const k2 = l.email ? l.email.toLowerCase() : "";
-    const sale = (k1 && sales.get(k1)) || (k2 && sales.get(k2)) || null;
-    const chk = (k1 && checkins.get(k1)) || (k2 && checkins.get(k2)) || null;
+    // Member ID is the only join key for Sales and Check-ins (no email fallback).
+    const sale = l.memberId ? sales.get(l.memberId) ?? null : null;
+    const chk = l.memberId ? checkins.get(l.memberId) ?? null : null;
 
     // preserve raw
     l.rawLtv = l.ltv;
@@ -318,13 +326,12 @@ export function enrichWithCrossSheet(
     l.crossSheetFlags = l.crossSheetFlags ?? [];
     l.enriched = false;
 
-    // Conversion never uses email fallback or source labels/dates.
-    const memberSales = l.memberId ? sales.get(l.memberId) : undefined;
-    const memberCheckins = l.memberId ? checkins.get(l.memberId) : undefined;
-    const visitDate = l.createdAt && memberCheckins?.memberId === l.memberId
+    const memberSales = sale ?? undefined;
+    const memberCheckins = chk ?? undefined;
+    const visitDate = l.createdAt && memberCheckins
       ? memberCheckins.checkedInDates.filter((date) => date >= l.createdAt!).sort()[0] : undefined;
-    const trialMembershipNames = memberCheckins?.checkedInMemberships
-      ?.filter((visit) => visit.date === visitDate).flatMap((visit) => visit.names) ?? [];
+    const trialVisits = memberCheckins?.checkedInMemberships?.filter((visit) => visit.date === visitDate) ?? [];
+    const trialMembershipNames = trialVisits.flatMap((visit) => visit.names);
     const qualifying = firstConversionSale(l.memberId, l.createdAt, memberSales?.conversionSales ?? [], trialMembershipNames, visitDate ?? null);
     l.converted = !!qualifying;
     l.conversionStatus = qualifying ? "Converted" : "Not Converted";
@@ -333,18 +340,29 @@ export function enrichWithCrossSheet(
     l.tried = !!visitDate;
     l.trialStatus = !checkinsAvailable ? "Unverified" : visitDate ? "Trial Completed" : "Not Tried";
     l.trialCompletedAt = visitDate ?? null;
+    // Retention: a second visit after the trial; a 2-for-1 trial covers two visits, so require a third.
+    if (!checkinsAvailable) { l.retained = false; l.retentionStatus = "Unverified"; }
+    else {
+      const visitsFromTrial = visitDate ? memberCheckins!.checkedInDates.filter((date) => date >= visitDate).length : 0;
+      const twoForOne = trialMembershipNames.some(isTwoForOne);
+      l.retained = !!visitDate && visitsFromTrial >= (twoForOne ? 3 : 2);
+      l.retentionStatus = l.retained ? "Retained" : visitDate ? "Not Retained" : "No Trial";
+    }
+    l.ltv = 0; l.purchases = 0; l.lifetimeLtv = 0; l.visits = 0;
     if (!sale && !chk) continue;
 
     let hasTruth = false;
     if (sale) {
       // purchases/ltv from sales truth (cols A:W core -> override X:AJ)
-      const beforeLtv = l.ltv;
-      l.purchases = sale.purchases;
-      l.ltv = sale.ltv;
+      const beforeLtv = l.rawLtv;
+      const sinceLead = l.createdAt ? sale.succeeded.filter((x) => x.date >= l.createdAt!) : [];
+      l.purchases = sinceLead.length;
+      l.ltv = sinceLead.reduce((n, x) => n + x.value, 0);
+      l.lifetimeLtv = sale.ltv;
       l.firstSaleDate = sale.firstSale;
       l.lastSaleDate = sale.lastSale;
       hasTruth = true;
-      totalLtv += sale.ltv;
+      totalLtv += l.ltv;
       // discrepancy checks
       if ((beforeLtv ?? 0) !== sale.ltv) {
         if ((beforeLtv ?? 0) > 0 && sale.ltv === 0) l.crossSheetFlags.push("Sheet LTV >0 but Sales shows 0");
@@ -357,10 +375,6 @@ export function enrichWithCrossSheet(
       l.lastVisitDate = chk.lastVisit;
       hasTruth = true;
       totalVisits += chk.visits;
-      // retention: at least 3 visits or 2 purchases + last visit within 90d
-      const isRetained = chk.visits >= 5 || (chk.visits >= 3 && (l.purchases ?? 0) >= 2);
-      l.retained = isRetained;
-      l.retentionStatus = isRetained ? "Retained" : "Not Retained";
     }
 
     if (hasTruth) {
@@ -374,6 +388,8 @@ export function enrichWithCrossSheet(
   }
   return { enrichedCount, totalLtv, totalVisits };
 }
+
+const isTwoForOne = (name: string) => /\b2\s*for\s*1\b/.test(name.toLowerCase().replace(/[^a-z0-9]+/g, " "));
 
 async function fetchWithRetry(url: string, tries = 3): Promise<string> {
   for (let i = 0; i < tries; i++) {
@@ -394,8 +410,28 @@ async function doFetch() {
   // Fetch the lead sheet and the Sales/Check-ins sheets concurrently.
   const crossSheetPromise = import("./crossSheet").then(({ fetchCrossSheet }) => fetchCrossSheet());
   crossSheetPromise.catch(() => {});
+  const momencePromise = import("./momence-api").then(({ getMomenceLeads }) => getMomenceLeads(forceNext));
+  momencePromise.catch(() => {});
+  forceNext = false;
   const text = await fetchWithRetry(CSV_URL, 3);
   const { leads, headers } = normalise(parseCSV(text));
+  // Never replace good data with an empty/truncated export (Google throttling returns header-only CSVs).
+  if (!leads.length) throw new Error("Leads sheet returned no rows (Google export throttled or empty); keeping last good data.");
+
+  // Momence is the source of truth for existence, IST created date, source and stage.
+  let momence: Cache["momence"] = null;
+  const warnings: string[] = [];
+  try {
+    momence = await momencePromise;
+    if (momence.hosts.length) {
+      const { applyMomenceTruth } = await import("./reconcile");
+      applyMomenceTruth(leads, momence.rows, momence.hosts.filter((h) => !momence!.errors.some((e) => e.startsWith(h))));
+    }
+    if (momence.missing.length) warnings.push(`Momence API not configured for ${momence.missing.join(", ")}; those counts come from the leads sheet and are not reconciled.`);
+    if (momence.errors.length) warnings.push(`Momence API error (${momence.errors.join("; ")}); showing last good Momence data.`);
+  } catch (e) {
+    warnings.push(`Momence API unavailable: ${(e as Error).message}`);
+  }
 
   // cross-sheet enrichment (never block lead load if Sales/Checkins fail)
   let crossSheetMeta: import("./types").CrossSheetMeta | null = null;
@@ -403,17 +439,12 @@ async function doFetch() {
   try {
     const cs = await crossSheetPromise;
     const { enrichedCount, totalLtv, totalVisits } = enrichWithCrossSheet(leads, cs.sales, cs.checkins, cs.checkinsAvailable);
-    if (!cs.checkinsAvailable) enrichmentError = "Check-ins source unavailable; Trial Completed is unverified. Eligible sales conversion remains verified.";
-    const leadKeys = new Set<string>();
-    for (const l of leads) {
-      if (l.memberId) leadKeys.add(l.memberId);
-      if (l.email) leadKeys.add(l.email.toLowerCase());
-    }
-    let matchedLeads = 0;
-    for (const k of cs.sales.keys()) if (leadKeys.has(k)) matchedLeads++;
+ if (!cs.checkinsAvailable) enrichmentError = "Check-ins source unavailable; Trial Completed is unverified. Eligible sales conversion remains verified.";
+    const matchedLeads = leads.filter((l) => l.memberId && cs.sales.has(l.memberId)).length;
     crossSheetMeta = {
       salesRows: cs.stats.salesRows,
       checkinRows: cs.stats.checkinRows,
+      unmatchedSalesRows: cs.stats.unmatchedSalesRows,
       matchedLeads,
       enrichedLeads: enrichedCount,
       totalLtv,
@@ -428,12 +459,15 @@ async function doFetch() {
   cache.leads = leads;
   cache.headers = headers;
   cache.syncedAt = new Date().toISOString();
-  cache.error = enrichmentError;
+  cache.error = [enrichmentError, ...warnings].filter(Boolean).join(" ") || null;
   cache.crossSheet = crossSheetMeta;
+  cache.momence = momence;
   cache.version++;
 }
 
+let forceNext = false;
 export async function getLeads(force = false): Promise<Cache> {
+  if (force) forceNext = true;
   const stale =
     !cache.syncedAt || Date.now() - new Date(cache.syncedAt).getTime() > TTL_MS;
   if (force || stale || !cache.leads.length) {
@@ -458,6 +492,7 @@ export function patchLead(id: string, patch: Partial<Lead>) {
   if (l) {
     Object.assign(l, patch);
     l.won = isWonStage(l.stageName);
+    l.stageGroup = stageGroup(l.stageName);
     if (l.won) l.status = "Won";
     else if (/^won$/i.test(l.status.trim())) l.status = "Open";
     cache.version++;

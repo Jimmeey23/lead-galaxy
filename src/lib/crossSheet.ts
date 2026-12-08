@@ -20,6 +20,8 @@ export type SaleAgg = {
   byLocation: Record<string, { purchases: number; ltv: number }>;
   raw: number; // total rows
   conversionSales: ConversionSale[];
+  /** Every succeeded, non-voided sale (date, value) for since-lead LTV. */
+  succeeded: { date: string; value: number }[];
 };
 
 export type CheckinAgg = {
@@ -59,6 +61,8 @@ function csvFetch(url: string): Promise<string> {
 }
 
 /* ----------------------------- Sales aggregation -------------------------------- */
+let unmatchedSalesRows = 0;
+let checkinRowCount = 0;
 export async function fetchSalesAggs(): Promise<Map<string, SaleAgg>> {
   let text: string;
   try {
@@ -86,10 +90,11 @@ export async function fetchSalesAggs(): Promise<Map<string, SaleAgg>> {
   }
 
   const byMember = new Map<string, SaleAgg>();
-  const keyFor = (mid: string, email: string) => mid || email.toLowerCase();
+  const keyFor = (mid: string) => mid;
+  unmatchedSalesRows = 0;
 
   function getAgg(mid: string, email: string): SaleAgg {
-    const k = keyFor(mid, email);
+    const k = keyFor(mid);
     let a = byMember.get(k);
     if (!a) {
       a = {
@@ -102,6 +107,7 @@ export async function fetchSalesAggs(): Promise<Map<string, SaleAgg>> {
         byLocation: {},
         raw: 0,
         conversionSales: [],
+        succeeded: [],
       };
       byMember.set(k, a);
     }
@@ -113,7 +119,8 @@ export async function fetchSalesAggs(): Promise<Map<string, SaleAgg>> {
     if (!row) continue;
     const mid = cleanStr(row[iMid]);
     const email = cleanStr(row[iEmail]);
-    if (!mid && !email) continue;
+    // Member ID is the only join key; email-only rows are counted as unmatched, never attributed.
+    if (!mid) { unmatchedSalesRows++; continue; }
     const status = cleanStr(row[iStatus]).toLowerCase();
     const voided = cleanStr(row[iVoided]).toLowerCase() === "true";
     const isSucceeded = status === "succeeded" && !voided;
@@ -131,6 +138,7 @@ export async function fetchSalesAggs(): Promise<Map<string, SaleAgg>> {
     if (isSucceeded) {
       agg.purchases++;
       if (val != null) agg.ltv += val;
+      if (date && val != null) agg.succeeded.push({ date, value: val });
       if (date) {
         if (!agg.firstSale || date < agg.firstSale) agg.firstSale = date;
         if (!agg.lastSale || date > agg.lastSale) agg.lastSale = date;
@@ -172,15 +180,16 @@ export async function fetchCheckinAggs(): Promise<Map<string, CheckinAgg>> {
   if ([iMid, iChecked, iDate].some((index) => index < 0)) throw new Error("Check-ins schema changed; attendance cannot be verified.");
 
   const byMember = new Map<string, CheckinAgg>();
-  const keyFor = (mid: string, email: string) => mid || email.toLowerCase();
+  checkinRowCount = 0;
 
   for (let r = 1; r < rows.length; r++) {
     const row = rows[r];
     if (!row) continue;
     const mid = cleanStr(row[iMid]);
     const email = cleanStr(row[iEmail]);
-    if (!mid && !email) continue;
-    const k = keyFor(mid, email);
+    checkinRowCount++;
+    if (!mid) continue;
+    const k = mid;
     let a = byMember.get(k);
     if (!a) {
       a = {
@@ -238,6 +247,7 @@ export async function fetchCheckinAggs(): Promise<Map<string, CheckinAgg>> {
 export type CrossSheetStats = {
   salesRows: number;
   checkinRows: number;
+  unmatchedSalesRows: number;
   matchedLeads: number;
   enrichedLtv: number;
   enrichedVisits: number;
@@ -256,8 +266,8 @@ export async function fetchCrossSheet(): Promise<{
   const sales = salesResult.value;
   const checkinsAvailable = checkinsResult.status === "fulfilled";
   const checkins = checkinsResult.status === "fulfilled" ? checkinsResult.value : new Map<string, CheckinAgg>();
-  const salesRows = [...sales.values()].reduce((n, v) => n + v.raw, 0);
-  const checkinRows = [...checkins.values()].reduce((n, v) => n + v.visits + v.lateCancelled, 0);
+  const salesRows = [...sales.values()].reduce((n, v) => n + v.raw, 0) + unmatchedSalesRows;
+  const checkinRows = checkinRowCount;
   return {
     sales,
     checkins,
@@ -265,6 +275,7 @@ export async function fetchCrossSheet(): Promise<{
     stats: {
       salesRows,
       checkinRows,
+      unmatchedSalesRows,
       matchedLeads: 0,
       enrichedLtv: 0,
       enrichedVisits: 0,

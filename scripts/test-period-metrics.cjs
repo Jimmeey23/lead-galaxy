@@ -1,9 +1,14 @@
 const assert = require('node:assert/strict');
 const ts = require('typescript');
 const fs = require('node:fs');
-const moduleUnderTest = { exports: {} };
-new Function('require', 'module', 'exports', ts.transpileModule(fs.readFileSync('src/lib/metrics.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(require, moduleUnderTest, moduleUnderTest.exports);
-const { periodMetrics, computeKpis } = moduleUnderTest.exports;
+const path = require('node:path');
+function load(file) {
+  const mod = { exports: {} };
+  const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  new Function('require', 'module', 'exports', code)((n) => n.startsWith('.') ? load(path.resolve(path.dirname(file), `${n}.ts`)) : require(n), mod, mod.exports);
+  return mod.exports;
+}
+const { periodMetrics, computeKpis } = load(path.resolve('src/lib/metrics.ts'));
 const lead = (id, createdAt, converted = false) => ({ id, createdAt, converted, tried: true, won: converted, retained: false, ltv: 100, purchases: 1, visits: 1, followUpCount: 1, daysToFirstFollowUp: 0, daysToConversion: converted ? 2 : null });
 const rows = [lead('a', '2025-12-28'), lead('b', '2026-02-02', true), lead('c', null)];
 const monthly = periodMetrics(rows, 'month');

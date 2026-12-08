@@ -26,10 +26,14 @@ import { BarRank, DonutChart, PALETTE, ScatterPlot, TrendChart } from "./charts"
 import { cx, days, inr, inrCompact, num, pctStr } from "@/lib/format";
 import type { GroupRow, Insight, Kpis } from "@/lib/metrics";
 import { PeriodTables } from "./period-tables";
+import { AdCreativeTable, ReconciliationPanel, StudioStageTable } from "./report";
 import type { FilterState, CrossSheetMeta } from "@/lib/types";
 
 export type Analytics = {
-  meta: { syncedAt: string | null; totalRows: number; filteredRows: number; range: { from: string | null; to: string | null }; error: string | null; crossSheet: CrossSheetMeta | null; cadence?: import("@/lib/cadence-config").CadenceConfig };
+  meta: { syncedAt: string | null; totalRows: number; filteredRows: number; range: { from: string | null; to: string | null }; error: string | null; crossSheet: CrossSheetMeta | null; cadence?: import("@/lib/cadence-config").CadenceConfig; scope: string; momence: { hosts: string[]; missing: string[]; errors: string[]; fetchedAt: string | null } | null };
+  studioSummary: { rows: import("@/lib/metrics").StudioStageRow[]; total: import("@/lib/metrics").StudioStageRow };
+  reconciliation: { rows: import("@/lib/reconcile").ReconRow[]; total: import("@/lib/reconcile").ReconRow } | null;
+  ads: (GroupRow & { adId: string | null; campaign: string })[];
   kpis: Kpis;
   compare: { range: { from: string | null; to: string | null }; kpis: Kpis } | null;
   periods: { month: import("@/lib/metrics").PeriodMetrics[]; week: import("@/lib/metrics").PeriodMetrics[] };
@@ -152,6 +156,8 @@ export function Overview({ a, drill, goExplorer }: { a: Analytics; drill: (p: Pa
 
   return (
     <div className="space-y-5">
+      <StudioStageTable summary={a.studioSummary} range={a.meta.range} scope={a.meta.scope} momenceOk={!!a.meta.momence?.hosts.length && !a.meta.momence.missing.length} recon={a.reconciliation} drill={drill} />
+      <ReconciliationPanel recon={a.reconciliation} />
       {/* Cross-sheet truth banner */}
       {a.meta.crossSheet && (
         <div className="card flex flex-wrap items-center gap-3 px-4 py-3">
@@ -175,12 +181,12 @@ export function Overview({ a, drill, goExplorer }: { a: Analytics; drill: (p: Pa
         <GraphicKpi label="Won leads" value={num(k.won)} sub="stage: Membership Sold" icon={<Target size={14} />} tone="info" compare={cmp((x) => x.won)} onClick={() => drill({status:["Won"]})} />
         <GraphicKpi label="Conversion rate" value={pctStr(k.conversionRate)} sub="eligible conversions ÷ leads" icon={<TrendingUp size={14} />} tone="positive" trend={a.series.map((point) => point.conversionRate)} onClick={() => drill({conversionStatus:["Converted"]})} />
         <GraphicKpi label="Follow-up coverage" value={pctStr(k.followUpCoverage)} sub="at least one dated note or comment" icon={<Phone size={14} />} compare={cmp((x) => x.followUpCoverage)} onClick={() => drill({followUpActivity:"withFollowUps"})} />
-        <GraphicKpi label="Lifetime sales value" value={inrCompact(k.totalLtv)} sub="all successful sales · not period revenue" icon={<Wallet size={14} />} tone="info" onClick={() => drill({ltvMin:0.01})} />
+        <GraphicKpi label="Sales since lead" value={inrCompact(k.totalLtv)} sub="succeeded sales on/after lead date · Member ID" icon={<Wallet size={14} />} tone="info" onClick={() => drill({ltvMin:0.01})} />
         <GraphicKpi label="Follow-ups due today" value={num(ai.summary.dueToday)} sub="review the Follow-ups workspace" icon={<Timer size={14} />} tone="warning" />
       </div>
       <Card title="Studio opportunity map" subtitle="Lead volume × eligible conversion rate · bubble size = lifetime sales value · click a studio to explore">
-        <ScatterPlot height={270} data={a.groups.center.map((group) => ({name:group.key,x:group.leads,y:group.conversionRate,z:Math.max(0,group.ltv)}))} xName="Leads" yName="Eligible conversion" onClick={(name) => drill({center:[name]})} />
-        <div className="mt-3 flex flex-wrap gap-2">{a.groups.center.map((group) => <button key={group.key} onClick={() => drill({center:[group.key]})} className="focus-ring rounded-full border px-3 py-1.5 text-xs hover:bg-[var(--surface-2)]">{group.key} · {group.leads} leads · {pctStr(group.conversionRate)}</button>)}</div>
+        <ScatterPlot height={270} data={a.groups.studio.map((group) => ({name:group.key,x:group.leads,y:group.conversionRate,z:Math.max(0,group.ltv)}))} xName="Leads" yName="Eligible conversion" onClick={(name) => drill({studio:[name]})} />
+        <div className="mt-3 flex flex-wrap gap-2">{a.groups.studio.map((group) => <button key={group.key} onClick={() => drill({studio:[group.key]})} className="focus-ring rounded-full border px-3 py-1.5 text-xs hover:bg-[var(--surface-2)]">{group.key} · {group.leads} leads · {pctStr(group.conversionRate)}</button>)}</div>
         <p className="text-muted mt-3 text-xs">Explore high-volume studios with lower conversion first. Differences may reflect source mix and cohort maturity; small populations are not reliable performance rankings.</p>
       </Card>
 
@@ -191,10 +197,10 @@ export function Overview({ a, drill, goExplorer }: { a: Analytics; drill: (p: Pa
         <Card title="Channel contribution" subtitle="Leads by acquisition channel — click to drill">
           <DonutChart data={a.groups.channel.slice(0, 7).map((g) => ({ key: g.key, value: g.leads }))} onClick={(key) => drill({ channel: [key] })} />
         </Card>
-        <Card title="Center performance" subtitle="Leads by studio"><BarRank data={a.groups.center.slice(0, 10).map((g) => ({ key: g.key, value: g.leads }))} onClick={(key) => drill({ center: [key] })} /></Card>
+        <Card title="Center performance" subtitle="Leads by studio"><BarRank data={a.groups.studio.slice(0, 10).map((g) => ({ key: g.key, value: g.leads }))} onClick={(key) => drill({ studio: [key] })} /></Card>
         <Card title="Associate leaderboard" subtitle="Top associates by converted leads"><BarRank color="var(--chart-3)" data={[...a.groups.associate].sort((x, y) => y.converted - x.converted).slice(0, 10).map((g) => ({ key: g.key, value: g.converted }))} onClick={(key) => drill({ associate: [key] })} /></Card>
         <Card title="Stage distribution" subtitle="Where leads currently sit"><BarRank color="var(--chart-5)" data={a.groups.stageName.slice(0, 10).map((g) => ({ key: g.key, value: g.leads }))} onClick={(key) => drill({ stageName: [key] })} /></Card>
-        <Card title="LTV distribution" subtitle="Leads by Sales-truth lifetime value band"><BarRank color="var(--chart-4)" data={a.ltvBands.map((b) => ({ key: b.key, value: b.leads }))} height={240} /></Card>
+        <Card title="LTV distribution" subtitle="Leads by sales since lead date"><BarRank color="var(--chart-4)" data={a.ltvBands.map((b) => ({ key: b.key, value: b.leads }))} height={240} /></Card>
       </div>
 
       <Card title="Source-wise conversion matrix" subtitle="All metrics use Sales/Check-ins truth where available">
@@ -350,7 +356,7 @@ export function DimensionModule({
 
 /* --------------------------------- Funnel ---------------------------------- */
 export function FunnelModule({ a, drill }: { a: Analytics; drill: (p: Partial<FilterState>) => void }) {
-  const [dim, setDim] = useState("center");
+  const [dim, setDim] = useState("studio");
   return (
     <div className="space-y-4">
       <Card title="Conversion funnel" subtitle="Stages derived from current record status merged with Sales-truth conversion">
@@ -360,7 +366,7 @@ export function FunnelModule({ a, drill }: { a: Analytics; drill: (p: Partial<Fi
         <Card title="Stage distribution" subtitle="Current stage of every lead in the population"><BarRank data={a.groups.stageName.slice(0, 14).map((g) => ({ key: g.key, value: g.leads }))} height={360} onClick={(key) => drill({ stageName: [key] })} /></Card>
         <Card title="Time to conversion" subtitle="Converted leads only (Sales-truth date)"><BarRank color="var(--chart-2)" data={a.timeToConv.map((t) => ({ key: t.key, value: t.leads }))} height={360} /></Card>
       </div>
-      <Card title="Funnel leakage by dimension" subtitle="Compare progression across the business" actions={<Select className="w-[180px]" value={dim} onChange={setDim} options={[{ value: "center", label: "Center" }, { value: "associate", label: "Associate" }, { value: "sourceName", label: "Source" }, { value: "channel", label: "Channel" }, { value: "utmCampaign", label: "Campaign" }]} />}>
+      <Card title="Funnel leakage by dimension" subtitle="Compare progression across the business" actions={<Select className="w-[180px]" value={dim} onChange={setDim} options={[{ value: "studio", label: "Studio" }, { value: "associate", label: "Associate" }, { value: "sourceName", label: "Source" }, { value: "channel", label: "Channel" }, { value: "utmCampaign", label: "Campaign" }]} />}>
         <GroupTable rows={a.groups[dim] ?? []} dimension={dim} onDrill={(key) => drill({ [dim]: [key] } as Partial<FilterState>)} limit={100} />
       </Card>
     </div>
@@ -425,7 +431,7 @@ export function RevenueModule({ a, drill }: { a: Analytics; drill: (p: Partial<F
       <div className="grid gap-4 lg:grid-cols-2">
         <Card title="LTV distribution"><BarRank color="var(--chart-4)" data={a.ltvBands.map((b) => ({ key: b.key, value: b.leads }))} /></Card>
         <Card title="Time to conversion"><BarRank color="var(--chart-2)" data={a.timeToConv.map((b) => ({ key: b.key, value: b.leads }))} /></Card>
-        <Card title="Commercial value by center"><BarRank money color="var(--chart-5)" data={a.groups.center.slice(0, 10).map((g) => ({ key: g.key, value: g.ltv }))} onClick={(key) => drill({ center: [key] })} /></Card>
+        <Card title="Commercial value by center"><BarRank money color="var(--chart-5)" data={a.groups.studio.slice(0, 10).map((g) => ({ key: g.key, value: g.ltv }))} onClick={(key) => drill({ studio: [key] })} /></Card>
         <Card title="Commercial value by source"><BarRank money color="var(--chart-6)" data={a.groups.sourceName.slice(0, 10).map((g) => ({ key: g.key, value: g.ltv }))} onClick={(key) => drill({ sourceName: [key] })} /></Card>
       </div>
       <Card title="Conversion status breakdown"><GroupTable rows={a.groups.conversionStatus} dimension="Conversion status" onDrill={(key) => drill({ conversionStatus: [key] })} /></Card>
@@ -440,7 +446,7 @@ export function LifecycleModule({ a, drill }: { a: Analytics; drill: (p: Partial
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <GraphicKpi label="Trial participation" value={pctStr(k.trialRate)} sub={`${num(k.trials)} leads`} icon={<Activity size={14} />} tone="info" />
         <GraphicKpi label="Trial → conversion" value={pctStr(k.trials ? (k.converted / k.trials) * 100 : 0)} sub="converted ÷ trial" icon={<TrendingUp size={14} />} tone="positive" />
-        <GraphicKpi label="Retained" value={num(k.retained)} sub={`${pctStr(k.retentionRate)} of converted`} icon={<Building2 size={14} />} tone="positive" />
+        <GraphicKpi label="Retained" value={num(k.retained)} sub={`${pctStr(k.retentionRate)} of trial completers`} icon={<Building2 size={14} />} tone="positive" />
         <GraphicKpi label="Avg time to conversion" value={days(k.avgTimeToConversion)} invert icon={<Timer size={14} />} tone="info" />
       </div>
       <div className="grid gap-4 lg:grid-cols-3">
@@ -508,10 +514,11 @@ export function QualityModule({ a }: { a: Analytics }) {
             ["Total Leads", "Count of distinct, valid lead IDs within the active filtered population."],
             ["Conversion Rate (Sales-truth)", CONVERSION_DEFINITION],
             ["Won", "Stage Name equals Membership Sold (ignoring case and extra whitespace). Won is distinct from eligible paid conversion."],
-            ["Total LTV (Sales-truth)", "Sum of Payment Value for succeeded, non-voided sales joined on Member ID or Email."],
+            ["Scope", "Website leads only: any source containing “Website” except “Website Form”. Momence is the source of truth for lead count, created date (IST), source and stage."],
+            ["Sales since lead (LTV)", "Sum of succeeded, non-voided sales on/after the lead created date, joined on Member ID only."],
             ["Visits (Check-ins truth)", "Count of Checked In = TRUE rows for that Member ID joined from the Check-ins sheet."],
             ["Trial Status (Check-ins truth)", "Trial Completed requires a Checked In = TRUE visit for the exact Member ID on or after lead creation; source trial labels and email matches do not qualify."],
-            ["Retention (Check-ins + Sales)", "Retained when visits ≥5 or (visits ≥3 and purchases ≥2) — configurable heuristic."],
+            ["Retention", "Retained when the lead completes a second visit after the trial class; if the trial used a Newcomers 2 for 1, a third visit is required. Rate = retained ÷ trial completed."],
             ["Avg Time to Conversion", "Mean days between lead creation and the first eligible post-creation sale for the exact same Member ID."],
             ["Follow-up Coverage", "Share with ≥1 recorded follow-up date/comment; a record is not proof of contact."],
             ["Cross-sheet flags", "Discrepancies between Leads sheet values and Sales/Check-ins truth are surfaced as flags."],

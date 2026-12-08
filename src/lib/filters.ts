@@ -125,12 +125,19 @@ function leadDate(l: Lead, dim: FilterState["dateDimension"]): string | null {
   return l.createdAt;
 }
 
+/** Website scope, Momence-truth membership. Every report path goes through this. */
+export const inScope = (l: Lead) => l.website && !l.momenceMissing;
+
 const inSet = (sel: string[] | undefined, v: string) => !sel?.length || sel.includes(v);
 
 function fieldValue(l: Lead, field: string): string | number | null {
   switch (field) {
     case "center":
       return l.center;
+    case "studio":
+      return l.studio;
+    case "stageGroup":
+      return l.stageGroup;
     case "associate":
       return l.associate;
     case "sourceName":
@@ -218,7 +225,12 @@ export function applyFilters(
 ): Lead[] {
   const range = overrideRange ?? resolveRange(f.preset, f.from, f.to);
   const q = (f.search || "").trim().toLowerCase();
+  const seenIds = new Set<string>();
   return leads.filter((l) => {
+    // One row per lead ID everywhere (first occurrence wins).
+    if (seenIds.has(l.id)) return false;
+    // Locked reporting scope: website sources only; leads Momence does not have are excluded.
+    if (!inScope(l)) return false;
     if (range.from || range.to) {
       const d = leadDate(l, f.dateDimension);
       if (!d) return false;
@@ -226,6 +238,8 @@ export function applyFilters(
       if (range.to && d > range.to) return false;
     }
     if (!inSet(f.center, l.center)) return false;
+    if (!inSet(f.studio, l.studio)) return false;
+    if (!inSet(f.stageGroup, l.stageGroup)) return false;
     if (!inSet(f.associate, l.associate)) return false;
     if (!inSet(f.sourceName, l.sourceName)) return false;
     if (!inSet(f.channel, l.channel)) return false;
@@ -255,6 +269,7 @@ export function applyFilters(
     }
     if (f.advanced && f.advanced.conditions.length && !evalAdvanced(l, f.advanced))
       return false;
+    seenIds.add(l.id);
     return true;
   });
 }

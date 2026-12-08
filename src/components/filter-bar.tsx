@@ -22,7 +22,9 @@ import type { AdvCond, FilterState } from "@/lib/types";
 export type Facets = Record<string, string[]>;
 
 const MULTI_FIELDS: { key: keyof FilterState; label: string; facet: string }[] = [
-  { key: "center", label: "Center", facet: "center" },
+  { key: "studio", label: "Studio", facet: "studio" },
+  { key: "stageGroup", label: "Stage group", facet: "stageGroup" },
+  { key: "center", label: "Center (raw)", facet: "center" },
   { key: "associate", label: "Associate", facet: "associate" },
   { key: "sourceName", label: "Source", facet: "sourceName" },
   { key: "channel", label: "Channel", facet: "channel" },
@@ -38,7 +40,7 @@ const MULTI_FIELDS: { key: keyof FilterState; label: string; facet: string }[] =
 ];
 
 const ADV_FIELDS = [
-  "center","associate","sourceName","channel","stageName","status","trialStatus",
+  "studio","stageGroup","center","associate","sourceName","channel","stageName","status","trialStatus",
   "conversionStatus","retentionStatus","classType","utmCampaign","utmSource","utmMedium",
   "fullName","email","phone","remarks","ltv","visits","purchases","followUpCount",
 ];
