@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, AlertTriangle, ImageOff } from "lucide-react";
 import { Card, Chip } from "./ui";
+import { CreativeThumb, useCreatives } from "./creative";
 import { DrillCell, type DrillFn, type DrillSpec } from "./drill";
 import { cellTip } from "@/lib/drill-metrics";
 import { fmtDate, inrCompact, num, pctStr } from "@/lib/format";
@@ -136,25 +137,10 @@ export function ReconciliationPanel({ recon }: { recon: { rows: ReconRow[]; tota
 }
 
 type AdRow = GroupRow & { adId: string | null; campaign: string };
-type Creative = { key: string; adId: string | null; name: string | null; thumbnail: string | null; image: string | null };
 
 export function AdCreativeTable({ ads, drill }: { ads: AdRow[]; drill: DrillFn }) {
-  const [creatives, setCreatives] = useState<Record<string, Creative>>({});
-  const [configured, setConfigured] = useState<boolean | null>(null);
-  const [hover, setHover] = useState<string | null>(null);
   const keys = useMemo(() => ads.slice(0, 150).map((a) => a.key), [ads]);
-  useEffect(() => {
-    let cancelled = false;
-    fetch(new URL("/api/creatives", window.location.origin).href, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ keys }) })
-      .then((r) => r.json())
-      .then((j: { configured: boolean; creatives: Creative[] }) => {
-        if (cancelled) return;
-        setConfigured(j.configured);
-        setCreatives(Object.fromEntries((j.creatives ?? []).map((c) => [c.key, c])));
-      })
-      .catch(() => !cancelled && setConfigured(false));
-    return () => { cancelled = true; };
-  }, [keys]);
+  const { creatives, configured } = useCreatives(keys);
   const tagged = ads.filter((a) => a.key !== "(no ad tag)");
   const adTotal = totalGroupRow(tagged);
   const adCells = (row: GroupRow, base: Omit<DrillSpec, "metric">, tot: GroupRow | null) => (
@@ -186,17 +172,8 @@ export function AdCreativeTable({ ads, drill }: { ads: AdRow[]; drill: DrillFn }
               const c = creatives[a.key];
               return (
                 <tr key={a.key} className="border-t hover:bg-[var(--surface-2)]">
-                  <td className="relative px-3 py-2" onMouseEnter={() => setHover(a.key)} onMouseLeave={() => setHover(null)}>
-                    {c?.thumbnail ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={c.thumbnail} alt={c.name ?? a.key} width={48} height={48} className="h-12 w-12 rounded-md object-cover" />
-                    ) : <span className="flex h-12 w-12 items-center justify-center rounded-md border"><ImageOff size={14} className="text-faint" /></span>}
-                    {hover === a.key && c?.image && (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={c.image} alt="" className="absolute left-16 top-0 z-20 w-64 rounded-lg border shadow-xl" />
-                    )}
-                  </td>
-                  <td className="px-3 py-2"><DrillCell className="text-left font-medium" spec={{ title: c?.name ?? a.key, extra: { adKey: a.key }, metric: "leads" }} tip="Click for this ad's leads, breakdown and comparison">{c?.name ?? a.key}</DrillCell>{a.adId && <p className="text-faint text-[10.5px]">ID {a.adId}</p>}</td>
+                  <td className="px-3 py-2"><CreativeThumb c={c} alt={c?.name ?? a.key} /></td>
+                  <td className="px-3 py-2"><DrillCell className="text-left font-medium" spec={{ title: c?.name ?? a.key, extra: { adKey: a.key }, metric: "leads" }} tip="Click for this ad's leads, breakdown and comparison">{c?.name ?? a.key}</DrillCell>{c?.headline && <p className="text-muted max-w-[260px] truncate text-[10.5px]">{c.format} · {c.headline}</p>}{a.adId && <p className="text-faint text-[10.5px]">ID {a.adId}</p>}</td>
                   <td className="px-3 py-2"><button className="text-left hover:underline" onClick={() => a.campaign && drill({ utmCampaign: [a.campaign] }, { metric: "leads", title: a.campaign })}>{a.campaign || "—"}</button></td>
                   {adCells(a, { title: c?.name ?? a.key, extra: { adKey: a.key } }, adTotal)}
                 </tr>

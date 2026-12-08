@@ -158,7 +158,7 @@ export function buildPmWeekReport(input: {
   const unmatched = new Map<string, { platform: Platform; key: string; ids: string[] }>();
   const momenceByStudioPlatform = new Map<string, number>();
   for (const l of weekLeads) {
-    const { ad } = resolveAd(l);
+    const { ad, adLevel } = resolveAd(l);
     const plat = ad?.platform ?? platformOf(l);
     if (plat !== "Other") bump(momenceByStudioPlatform, `${l.studio}|${plat}`);
     if (!ad) {
@@ -169,14 +169,23 @@ export function buildPmWeekReport(input: {
       }
       continue;
     }
-    const p = perf.get(keyOf(ad))!;
+    // Campaign-only match (no ad ID in UTMs): keep it at campaign level, not on an arbitrary ad.
+    const k = adLevel ? keyOf(ad) : `${ad.platform}|campaign:${ad.campaignId}`;
+    if (!perf.has(k)) perf.set(k, { ...blank(ad), adId: "", adName: "Campaign-level (no ad ID in UTMs)", adsetName: "—" });
+    const p = perf.get(k)!;
     p.momenceLeads++; p.momenceIds.push(l.id);
     if (l.tried) p.trials++;
     if (l.converted) p.converted++;
     p.sales += l.ltv ?? 0;
   }
   for (const u of unmatched.values()) unmatchedMomence.push({ ...u, leads: u.ids.length });
-  for (const s of subs) { const ad = subAd.get(s.rowId); if (ad) perf.get(keyOf(ad))!.submissions++; }
+  for (const s of subs) {
+    const ad = subAd.get(s.rowId);
+    if (!ad) continue;
+    const k = resolveAd(s).adLevel ? keyOf(ad) : `${ad.platform}|campaign:${ad.campaignId}`;
+    if (!perf.has(k)) perf.set(k, { ...blank(ad), adId: "", adName: "Campaign-level (no ad ID in UTMs)", adsetName: "—" });
+    perf.get(k)!.submissions++;
+  }
   for (const m of missing) {
     if (!m.adId) continue;
     const p = [...perf.values()].find((x) => x.adId === m.adId);

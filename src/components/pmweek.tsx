@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, CircleSlash } from "lucide-react";
 import { Card, Chip, EmptyState, Select, Skeleton } from "./ui";
 import { DrillCell, type DrillSpec } from "./drill";
+import { CreativeThumb, useCreatives } from "./creative";
 import { useApp } from "@/lib/store";
 import { cx, fmtDate, inr, inrCompact, num, pctStr } from "@/lib/format";
 import type { PmWeekReport, AdPerf, LocationRow, MissingRow } from "@/lib/pmweek-report";
@@ -190,16 +191,20 @@ function aggregate(rows: AdPerf[]): AdPerf {
 
 function AdTable({ rows, level, spec, showMissing }: { rows: AdPerf[]; level: "ad" | "campaign"; spec: (t: string, m: string, s?: string | null, ids?: string[]) => DrillSpec; showMissing: (l: string, fn: (m: MissingRow) => boolean) => void }) {
   const total = useMemo(() => aggregate(rows), [rows]);
+  const metaIds = useMemo(() => (level === "ad" ? rows.filter((r) => r.platform === "Meta" && r.adId).map((r) => r.adId) : []), [rows, level]);
+  const { creatives } = useCreatives(metaIds);
   if (!rows.length) return <EmptyState title="No ad data for this week" description="Connect Meta / Google Ads (env vars) to see delivery and cost metrics joined to Momence outcomes." />;
   const line = (r: AdPerf, isTotal = false) => {
     const name = isTotal ? "All ads" : level === "ad" ? r.adName : r.campaignName;
     return (
       <tr key={isTotal ? "total" : `${r.platform}|${r.adId}|${r.campaignId}`} className={isTotal ? FOOT : "border-t hover:bg-[var(--surface-2)]"} style={isTotal ? { background: "var(--surface-2)" } : undefined}>
         <td className="px-3 py-2">
-          {isTotal ? <span>Total · {rows.length} {level === "ad" ? "ads" : "campaigns"}</span> : <>
+          {isTotal ? <span>Total · {rows.length} {level === "ad" ? "ads" : "campaigns"}</span> : <div className="flex items-start gap-2.5">
+            {level === "ad" && r.platform === "Meta" && r.adId && <CreativeThumb c={creatives[r.adId]} alt={r.adName} size={44} />}
+            <div>
             <DrillCell className="text-left font-medium" spec={spec(name, "leads", null, r.momenceIds)} tip="Click for the Momence leads from this ad/campaign">{name}</DrillCell>
-            <div className="text-faint text-[10.5px]">{r.platform}{level === "ad" ? ` · ${r.campaignName} · ${r.adsetName}` : ""}{r.studio && r.studio !== "Unattributed" ? ` · ${r.studio}` : ""}{level === "ad" && r.adId ? ` · ID ${r.adId}` : ""}</div>
-          </>}
+            <div className="text-faint text-[10.5px]">{r.platform}{level === "ad" ? ` · ${r.campaignName} · ${r.adsetName}` : ""}{r.studio && r.studio !== "Unattributed" ? ` · ${r.studio}` : ""}{level === "ad" && r.adId ? ` · ID ${r.adId}` : ""}{level === "ad" && creatives[r.adId]?.format ? ` · ${creatives[r.adId].format}` : ""}</div>
+            </div></div>}
         </td>
         {AD_COLS.map((c) => {
           const v = r[c.key] as number | null;
