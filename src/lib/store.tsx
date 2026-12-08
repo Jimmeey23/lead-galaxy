@@ -184,7 +184,7 @@ export function useCadenceConfig() {
     const sync = () => {
       if (cadenceCache) setState(cadenceCache);
       else
-        fetch("/api/settings/cadence")
+        fetch(new URL("/api/settings/cadence", window.location.origin).href)
           .then((r) => r.json())
           .then((j) => {
             if (j?.cadence) {

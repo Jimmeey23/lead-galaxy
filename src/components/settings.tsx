@@ -30,8 +30,8 @@ export function SettingsModule({ a, onRefresh }: { a: Analytics; onRefresh: () =
   const [sheet, setSheet] = useState<{ sheetUrl: string; rows: number; error: string | null } | null>(null);
 
   useEffect(() => {
-    fetch("/api/momence").then((r) => r.json()).then(setMomence).catch(() => {});
-    fetch("/api/sync").then((r) => r.json()).then(setSheet).catch(() => {});
+    fetch(new URL("/api/momence", window.location.origin).href).then((r) => r.json()).then(setMomence).catch(() => {});
+    fetch(new URL("/api/sync", window.location.origin).href).then((r) => r.json()).then(setSheet).catch(() => {});
   }, []);
 
 
@@ -146,7 +146,7 @@ function CadenceEditor({ onSaved }: { onSaved: () => void }) {
   const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
-    fetch("/api/settings/cadence")
+    fetch(new URL("/api/settings/cadence", window.location.origin).href)
       .then((r) => r.json())
       .then((j) => { if (j?.cadence) setCfg(j.cadence); setLoaded(true); })
       .catch(() => setLoaded(true));
@@ -163,7 +163,7 @@ function CadenceEditor({ onSaved }: { onSaved: () => void }) {
     setSaving(true);
     setMsg(null);
     try {
-      const r = await fetch("/api/settings/cadence", {
+      const r = await fetch(new URL("/api/settings/cadence", window.location.origin).href, {
         method: "PUT",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(cfg),

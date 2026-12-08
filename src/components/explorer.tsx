@@ -222,7 +222,7 @@ export function LeadExplorer() {
   };
 
   const exportData = async (format: "csv" | "xls") => {
-    const res = await fetch("/api/export", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ filters, format }) });
+    const res = await fetch(new URL("/api/export", window.location.origin).href, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ filters, format }) });
     const blob = await res.blob(); const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = `physique57-leads.${format}`; a.click(); URL.revokeObjectURL(url);
   };
 
@@ -471,7 +471,7 @@ function BulkEditDrawer({ open, ids, onClose, onDone }: { open: boolean; ids: st
   const [log, setLog] = useState<{ id: string; ok: boolean; message: string }[]>([]);
   const run = async () => {
     setRunning(true); setLog([]);
-    const res = await fetch("/api/momence", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ updates: ids.map((id) => ({ id, patch })) }) });
+    const res = await fetch(new URL("/api/momence", window.location.origin).href, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ updates: ids.map((id) => ({ id, patch })) }) });
     const j = await res.json(); setLog(j.results ?? []); setRunning(false); onDone();
   };
   return (

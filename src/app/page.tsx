@@ -88,7 +88,7 @@ function Shell() {
 
   const refresh = async () => {
     setSyncing(true);
-    await fetch("/api/sync", { method: "POST" }).catch(() => {});
+    await fetch(new URL("/api/sync", window.location.origin).href, { method: "POST" }).catch(() => {});
     bumpRefresh();
     setSyncing(false);
   };
@@ -202,7 +202,7 @@ function Shell() {
               {module === "ai" && <AIView a={data} drill={drill} onOpenLead={(id) => {
                 // open lead drawer by fetching lead detail via API (we'll reuse LeadDrawer's data via analytics? quick fetch)
                 // we can fetch lead row via /api/leads and open drawer
-                fetch("/api/leads", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ filters, page: 1, pageSize: 50, columnFilters: { id } }) })
+                fetch(new URL("/api/leads", window.location.origin).href, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ filters, page: 1, pageSize: 50, columnFilters: { id } }) })
                   .then((r) => r.json())
                   .then((j) => { if (j.rows?.[0]) { const evt = new CustomEvent("openLead", { detail: j.rows[0] }); window.dispatchEvent(evt); } });
               }} />}

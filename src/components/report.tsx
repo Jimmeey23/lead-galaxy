@@ -141,7 +141,7 @@ export function AdCreativeTable({ ads, drill }: { ads: AdRow[]; drill: (p: Parti
   const keys = useMemo(() => ads.slice(0, 150).map((a) => a.key), [ads]);
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/creatives", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ keys }) })
+    fetch(new URL("/api/creatives", window.location.origin).href, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ keys }) })
       .then((r) => r.json())
       .then((j: { configured: boolean; creatives: Creative[] }) => {
         if (cancelled) return;

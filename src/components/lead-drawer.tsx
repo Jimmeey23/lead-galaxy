@@ -78,7 +78,7 @@ export function LeadDrawer({
     setSaving(true);
     setResult(null);
     try {
-      const res = await fetch("/api/momence", {
+      const res = await fetch(new URL("/api/momence", window.location.origin).href, {
         method: "PUT",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ updates: [{ id: lead.id, patch }] }),
