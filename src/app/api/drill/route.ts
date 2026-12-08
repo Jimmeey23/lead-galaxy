@@ -35,7 +35,7 @@ function metricValue(metric: string, k: Kpis, subsetCount: number): number | nul
 
 function narrow(rows: Lead[], x: DrillExtra | undefined): Lead[] {
   if (!x) return rows;
-  const ids = x.ids?.length ? new Set(x.ids) : null;
+  const ids = x.ids ? new Set(x.ids) : null;
   return rows.filter((l) =>
     (!ids || ids.has(l.id)) &&
     (x.adKey == null || adKey(l).key === x.adKey) &&
@@ -86,7 +86,8 @@ export async function POST(req: Request) {
     const range = extra?.range ?? resolveRange(filters.preset, filters.from, filters.to);
 
     const slice = narrow(applyFilters(cache.leads, sliceFilters, range), extra).filter(isBlank);
-    const total = applyFilters(cache.leads, filters);
+    // "Overall" uses the same date window as the slice (e.g. the PM week or period row).
+    const total = applyFilters(cache.leads, { ...filters, dateDimension: sliceFilters.dateDimension }, range);
     const subset = slice.filter(m.subset);
     const denom = m.denominator ? slice.filter(m.denominator) : null;
 

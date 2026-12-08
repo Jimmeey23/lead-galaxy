@@ -6,6 +6,7 @@ import {
   BarChart3,
   Bot,
   Building2,
+  CalendarRange,
   ChevronLeft,
   Database,
   GitBranch,
@@ -37,6 +38,7 @@ import { AIView } from "@/components/ai-view";
 import { SettingsModule } from "@/components/settings";
 import { LeadDrawer } from "@/components/lead-drawer";
 import { AdCreativeTable } from "@/components/report";
+import { PmWeekModule } from "@/components/pmweek";
 import { DrillCell, DrillProvider, useDrill, type DrillSpec } from "@/components/drill";
 import { cellTip } from "@/lib/drill-metrics";
 import { Card, EmptyState, Button } from "@/components/ui";
@@ -46,6 +48,7 @@ import type { FilterState } from "@/lib/types";
 const NAV = [
   { id: "overview", label: "Overview", icon: PanelsTopLeft, group: "Executive", subtitle: "Executive performance pulse" },
   { id: "ai", label: "AI Intelligence", icon: Bot, group: "Executive", subtitle: "Missed FU, opportunities & anomalies" },
+  { id: "pmweek", label: "PM Week", icon: CalendarRange, group: "Executive", subtitle: "Wed–Tue weekly: Momence × Meta × Google × website backend" },
   { id: "insights", label: "Insights", icon: Lightbulb, group: "Executive", subtitle: "Computed business opportunities" },
   { id: "explorer", label: "Lead Explorer", icon: Table2, group: "Data", subtitle: "Master lead table — inline FU editing" },
   { id: "funnel", label: "Funnel Analytics", icon: GitBranch, group: "Performance", subtitle: "Progression & leakage" },
@@ -222,6 +225,7 @@ function Shell() {
                 </div>
               )}
               {module === "explorer" && <LeadExplorer />}
+              {module === "pmweek" && <PmWeekModule />}
               {module === "funnel" && <FunnelModule a={data} drill={drill} />}
               {module === "associate" && <DimensionModule a={data} title="Associate performance" dimensionKey="associate" label="Associate" drill={drill} />}
               {module === "center" && <DimensionModule a={data} title="Studio performance" dimensionKey="studio" label="Studio" drill={drill} />}
