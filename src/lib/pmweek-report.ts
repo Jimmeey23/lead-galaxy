@@ -85,7 +85,7 @@ export function buildPmWeekReport(input: {
   // Distinct leads, all sources (needed to explain "different source"/"different period").
   const seen = new Set<string>();
   const all = input.leads.filter((l) => (seen.has(l.id) ? false : (seen.add(l.id), true)));
-  const weekLeads = all.filter((l) => inScope(l) && inWeek(l.createdAt));
+  let weekLeads = all.filter((l) => inScope(l) && inWeek(l.createdAt));
   const weekIds = new Set(weekLeads.map((l) => l.id));
 
   // Platform ad lookups.
@@ -269,13 +269,29 @@ export function buildPmWeekReport(input: {
     p.sales += (l.ltv ?? 0) * w;
     if (l.stageGroup) p.stages[l.stageGroup] = (p.stages[l.stageGroup] ?? 0) + w;
   };
+  /*
+   * Studio for leads Momence knows only by city (created in Momence but not yet in the leads sheet, so no centre):
+   * take the location the person picked on the website form (backend used for mapping only), else the campaign city.
+   */
+  const relocated: Record<string, string> = {};
+  weekLeads = weekLeads.map((l) => {
+    if (!/studio unknown/.test(l.studio)) return l;
+    const sub = leadOwner.get(l.id);
+    const studio = (sub && studioFromCenter(sub.location)) || null;
+    if (!studio) return l;
+    relocated[l.id] = studio;
+    return { ...l, studio };
+  });
+  const untrackedIds: string[] = [];
   for (const l of weekLeads) {
     const exact = resolveAd(l);
+    const owner = leadOwner.get(l.id);
     let plat: Platform;
     if (exact.ad && exact.adLevel) plat = exact.ad.platform;
-    else if (backendOn) plat = fbclidLeads.has(l.id) ? "Meta" : gclidLeads.has(l.id) ? "Google" : "Other";
+    else if (backendOn) plat = fbclidLeads.has(l.id) ? "Meta" : gclidLeads.has(l.id) ? "Google" : owner && platformOf(owner) !== "Other" ? platformOf(owner) : platformOf(l);
     else plat = adWeight(metaDaily, l.studio, l.createdAt).length ? "Meta" : platformOf(l);
     if (plat !== "Other") { bump(momenceByStudioPlatform, `${l.studio}|${plat}`); (channelIds[`${l.studio}|${plat}`] ??= []).push(l.id); }
+    else untrackedIds.push(l.id);
     if (exact.ad && exact.adLevel) { credit(exact.ad, 1, l); continue; }
     const shares = plat === "Meta" ? adWeight(metaDaily, l.studio, l.createdAt) : plat === "Google" ? adWeight(input.google, l.studio, l.createdAt) : [];
     if (!shares.length) {
@@ -383,14 +399,15 @@ export function buildPmWeekReport(input: {
     const rows = pl === "All" ? [...fun.values()] : fun.has(pl) ? [fun.get(pl)!] : [];
     const reasons: Record<string, number> = {};
     for (const r of rows) for (const [k, n] of Object.entries(r.reasons)) reasons[k] = (reasons[k] ?? 0) + n;
-    const people = new Set<string>(); for (const r of rows) for (const x of r.people) people.add(x);
     return {
       platform: pl, platformLeads: pl === "Other" ? 0 : platAds(pl).reduce((n, a) => n + a.platformLeads, 0), spend: pl === "Other" ? 0 : platAds(pl).reduce((n, a) => n + a.spend, 0),
-      submissions: rows.reduce((n, r) => n + r.subs, 0), unique: people.size, inMomence: rows.reduce((n, r) => n + r.inM, 0), notInMomence: rows.reduce((n, r) => n + r.out, 0),
+      // After de-duplication = form fills minus repeat fills by the same person / for the same Momence lead.
+      submissions: rows.reduce((n, r) => n + r.subs, 0), unique: rows.reduce((n, r) => n + r.subs, 0) - (reasons.duplicate ?? 0),
+      inMomence: rows.reduce((n, r) => n + r.inM, 0), notInMomence: rows.reduce((n, r) => n + r.out, 0) - (reasons.duplicate ?? 0),
       momenceChannel: pl === "Other" ? weekLeads.length - chan("All") : pl === "All" ? weekLeads.length : chan(pl), reasons,
     };
   });
-  return { funnel, channelIds, reconciliation, locations, total, missing, reasonCounts, ads, campaigns, unmatchedMomence: unmatchedMomence.sort((a, b) => b.leads - a.leads), weekLeadCount: weekLeads.length };
+  return { funnel, untrackedIds, relocated, channelIds, reconciliation, locations, total, missing, reasonCounts, ads, campaigns, unmatchedMomence: unmatchedMomence.sort((a, b) => b.leads - a.leads), weekLeadCount: weekLeads.length };
 }
 
 /** Per-row observations against the set's own benchmarks (medians / quartiles). */

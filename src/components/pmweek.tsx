@@ -137,26 +137,23 @@ function LocationTable({ data, spec, showMissing }: { data: Resp; spec: (t: stri
         <td className={td} title={`Meta-reported leads for campaigns attributed to ${name} by campaign name · spend ${inr(r.metaSpend)}`}>{num(r.metaLeads)}<span className="text-faint block text-[10px]">{inrCompact(r.metaSpend)}</span></td>
         <td className={td}><DrillCell spec={spec(`${name} · Google channel`, "leads", null, chIds(data, "Google", total ? null : r.studio))} tip={`Momence leads attributed to Google (backend click ID, else studio with live ads): ${num(r.momenceGoogle)}. Click for exactly these leads.`}>{num(r.momenceGoogle)}</DrillCell></td>
         <td className={td} title={`Google-reported conversions for campaigns attributed to ${name} · spend ${inr(r.googleSpend)}`}>{num(r.googleLeads)}<span className="text-faint block text-[10px]">{inrCompact(r.googleSpend)}</span></td>
-        <td className={td + " border-l"} title="Website backend submissions in the week (every form fill, before de-duplication)">{num(r.submissions)}</td>
-        <td className={td} title="Momence leads of this week that have a matching website submission (one per person)">{num(r.matched)}</td>
-        <td className={td}><DrillCell spec={spec(name + " · in Momence, no website submission", "leads", null, total ? (data.reconciliation?.momenceOnlyIds ?? []) : (data.reconciliation?.momenceOnlyByStudio[r.studio] ?? []))} tip="Momence website leads with no matching backend submission (other form, manual entry, or phone/email changed). Click for leads.">{num(r.momenceOnly)}</DrillCell></td>
-        <td className={td}>
-          <button className="num hover:underline" style={{ color: r.missing ? "var(--warning)" : undefined }} title="Submissions not counted as a Momence lead this week — click to see each with its reason"
+        <td className={td + " border-l"}>
+          <button className="num hover:underline" style={{ color: r.missing ? "var(--warning)" : undefined }} title="Ad leads that did not become a new Momence lead this week — click to see each with its reason and evidence"
             onClick={() => showMissing(name, (m) => total || m.location === r.studio)}>{num(r.missing)}</button>
         </td>
       </tr>
     );
   };
   return (
-    <Card title={`Leads by location · ${data.week.label}`} subtitle={`Momence (source of truth) stages, trials and conversions; Meta/Google platform leads by campaign-name location; website backend submissions. Previous week: ${num(p.leads)} leads, ${num(p.trials)} trials, ${num(p.converted)} converted.`} padded={false}>
+    <Card title={`Leads by location · ${data.week.label}`} subtitle={`Momence (source of truth) stages, trials and conversions; Meta/Google platform leads by campaign-name location. Previous week: ${num(p.leads)} leads, ${num(p.trials)} trials, ${num(p.converted)} converted.`} padded={false}>
       <div className="overflow-auto">
         <table className="w-full text-[12.5px]">
           <thead style={{ background: "var(--surface-2)" }}>
-            <tr className="text-faint text-[10px] uppercase"><th className="px-3 py-1" /><th colSpan={9} className="px-3 py-1 text-center">Momence</th><th colSpan={2} className="border-l px-3 py-1 text-center">Meta</th><th colSpan={2} className="px-3 py-1 text-center">Google</th><th colSpan={4} className="border-l px-3 py-1 text-center">Website backend</th></tr>
+            <tr className="text-faint text-[10px] uppercase"><th className="px-3 py-1" /><th colSpan={9} className="px-3 py-1 text-center">Momence</th><th colSpan={2} className="border-l px-3 py-1 text-center">Meta</th><th colSpan={2} className="px-3 py-1 text-center">Google</th><th className="border-l px-3 py-1" /></tr>
             <tr className="text-faint text-[10.5px] uppercase">
               <th className="px-3 py-2 text-left">Location</th><th className={th}>Leads</th>{STAGES.map((s) => <th key={s} className={th}>{s}</th>)}<th className={th}>Trials</th><th className={th}>Converted</th>
               <th className={th + " border-l"}>In Momence</th><th className={th}>Platform leads</th><th className={th}>In Momence</th><th className={th}>Platform conv.</th>
-              <th className={th + " border-l"}>Submissions</th><th className={th}>Matched</th><th className={th}>Momence only</th><th className={th}>Not in Momence</th>
+              <th className={th + " border-l"} title="Ad leads that did not become a new Momence lead this week — click a number for reasons">Not in Momence</th>
             </tr>
           </thead>
           <tbody>{data.locations.map((r) => row(r))}</tbody>
@@ -164,7 +161,6 @@ function LocationTable({ data, spec, showMissing }: { data: Resp; spec: (t: stri
         </table>
         {!data.locations.length && <EmptyState title="No website leads this PM week" />}
       </div>
-      {data.reconciliation && data.sources.backend.configured && <Reconcile r={data.reconciliation} counts={data.reasonCounts} />}
     </Card>
   );
 }
@@ -203,11 +199,12 @@ function aggregate(rows: AdPerf[]): AdPerf {
     trialRate: pc(t.trials, t.momenceLeads), conversionRate: pc(t.converted, t.momenceLeads), roas: t.spend ? t.sales / t.spend : null };
 }
 
-const STAGE_COLOR: Record<string, string> = { "New / Contacted": "#94a3b8", "Trial Scheduled": "#60a5fa", "Trial Completed": "#6366f1", "Membership Sold": "#16a34a", "Lost / Not Interested": "#ef4444", "Unresponsive": "#f59e0b" };
-const PLAT_COLOR: Record<string, string> = { Meta: "#1877f2", Google: "#ea4335", Other: "#6b7280", All: "#4f46e5" };
+const STAGE_COLOR: Record<string, string> = { "New / Contacted": "#A3A39F", "Trial Scheduled": "#65C3E9", "Trial Completed": "#1E7FA8", "Membership Sold": "#24715C", "Lost / Not Interested": "#D94664", "Unresponsive": "#F9AB00" };
+// Physique 57 brand palette.
+const PLAT_COLOR: Record<string, string> = { Meta: "#1E7FA8", Google: "#24715C", Other: "#6E6E6B", All: "#D94664" };
 const TONE: Record<string, { bg: string; fg: string; label: string }> = {
-  good: { bg: "rgba(22,163,74,.10)", fg: "#15803d", label: "Win" }, warn: { bg: "rgba(245,158,11,.12)", fg: "#a16207", label: "Watch" },
-  bad: { bg: "rgba(239,68,68,.10)", fg: "#b91c1c", label: "Act" }, info: { bg: "rgba(99,102,241,.08)", fg: "#4338ca", label: "Note" },
+  good: { bg: "rgba(36,113,92,.12)", fg: "#4fb397", label: "Win" }, warn: { bg: "rgba(249,171,0,.12)", fg: "#e0a100", label: "Watch" },
+  bad: { bg: "rgba(240,93,122,.12)", fg: "#F05D7A", label: "Act" }, info: { bg: "rgba(101,195,233,.10)", fg: "#65C3E9", label: "Note" },
 };
 
 function StageBar({ stages, total }: { stages: Record<string, number>; total: number }) {
@@ -240,37 +237,46 @@ function Funnel({ data, spec, showMissing }: { data: Resp; spec: (t: string, m: 
   );
   const plat = (f: FunnelRow) => (m: MissingRow) => f.platform === "All" || m.platform === f.platform;
   return (
-    <Card title={`Lead funnel · ${data.week.label}`} subtitle="Ad platforms → website submissions → de-duplicated people → Momence. Platform leads are pixel/conversion events (not de-duplicated, include view-through). Submissions are split by click ID (fbclid → Meta, gclid → Google), else UTMs. Click a number to drill in.">
+    <Card title={`Ad leads → Momence · ${data.week.label}`} subtitle="Platform counts from Meta and Google; Momence is the source of truth. The website backend is used only to tie each ad lead to a person and to explain the ones that did not become a new Momence lead. Click any number to drill in.">
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         {rows.map((f) => {
           const c = PLAT_COLOR[f.platform];
-          const dupes = f.submissions - f.unique;
+          const dup = f.reasons.duplicate ?? 0;
+          const why = Object.entries(f.reasons).filter(([k]) => k !== "duplicate").sort((x, y) => y[1] - x[1]);
+          if (f.platform === "Other") return (
+            <div key="Other" className="rounded-xl border p-3" style={{ borderTop: `3px solid ${c}` }}>
+              <div className="mb-1 text-[13px] font-semibold">Untracked</div>
+              {step("Momence website leads", f.momenceChannel, c, "Momence website leads with no ad click ID, no ad UTM and no matching website-form record.")}
+              <p className="text-muted mt-2 text-[11.5px]">No Meta/Google click ID, no ad UTM and no matching website-form record — another form, manual entry, or the phone and email both differ, so no channel can be credited.</p>
+              <div className="mt-2 border-t pt-2 text-[11.5px]">
+                <DrillCell spec={spec("Untracked website leads", "leads", null, data.untrackedIds ?? [])} tip="Click for these leads"><span className="hover:underline">View {num(f.momenceChannel)} leads →</span></DrillCell>
+              </div>
+            </div>
+          );
           return (
             <div key={f.platform} className="rounded-xl border p-3" style={{ borderTop: `3px solid ${c}`, background: f.platform === "All" ? "var(--surface-2)" : undefined }}>
               <div className="mb-1 flex items-center justify-between">
-                <span className="text-[13px] font-semibold">{f.platform === "All" ? "Combined" : f.platform === "Other" ? "Other / organic" : f.platform}</span>
+                <span className="text-[13px] font-semibold">{f.platform === "All" ? "Meta + Google" : f.platform}</span>
                 {f.spend > 0 && <span className="text-faint text-[11px]">{inr(f.spend)} spend</span>}
               </div>
-              {f.platform !== "Other" && step("Platform-reported leads", f.platformLeads, `${c}66`, "Leads/conversions reported by Meta and Google. Not de-duplicated; include view-through.", undefined, f.spend && f.platformLeads ? `${inr(f.spend / f.platformLeads)} each` : undefined)}
-              {step("Website submissions", f.submissions, `${c}99`, "Every form fill in the website backend, before de-duplication.")}
-              {step("Unique people (de-duplicated)", f.unique, `${c}cc`, "Distinct phone / email / Momence ID.", undefined, dupes > 0 ? `${num(dupes)} repeat submission${dupes > 1 ? "s" : ""} removed` : undefined)}
-              {step("New Momence leads this week", f.inMomence, c, "Submissions matched to a Momence website lead created this PM week (one per person).", undefined,
-                f.unique ? `${pctStr((f.inMomence / f.unique) * 100)} of unique people` : undefined)}
-              {step("Not counted in Momence", f.notInMomence, "#f59e0b", "Submissions without a new Momence lead this week. Click for each submission with its reason and evidence.", () => showMissing(`${f.platform} funnel`, plat(f)))}
+              {step("Leads reported by the platform", f.platformLeads, `${c}66`, "Meta lead events / Google conversions. Not de-duplicated; include view-through.", undefined, f.spend && f.platformLeads ? `${inr(f.spend / f.platformLeads)} per lead` : undefined)}
+              {step("Ad leads after de-duplication", f.unique, `${c}aa`, "People who came from this platform's ads (click ID, else UTM), with repeat sign-ups by the same person removed.", undefined, [dup ? `${num(dup)} repeat sign-up${dup > 1 ? "s" : ""} removed` : "", f.unique > f.platformLeads ? `${num(f.unique - f.platformLeads)} more than the platform reports (pixel / consent misses)` : ""].filter(Boolean).join(" · ") || undefined)}
+              {step("In Momence as a new lead", f.inMomence, c, "De-duplicated ad leads that are a Momence website lead created this PM week.", undefined,
+                f.unique ? `${pctStr((f.inMomence / f.unique) * 100)} of de-duplicated ad leads` : undefined)}
+              {step("Not a new Momence lead", f.notInMomence, "#F9AB00", "De-duplicated ad leads with no new Momence lead this week. Click for each with its reason and evidence.", () => showMissing(`${f.platform} ad leads`, (m) => plat(f)(m) && m.reasonKey !== "duplicate"))}
               <div className="mt-1 flex flex-wrap gap-1">
-                {Object.entries(f.reasons).sort((a, b) => b[1] - a[1]).map(([k, n]) => (
+                {why.map(([k, n]) => (
                   <button key={k} onClick={() => showMissing(`${f.platform} · ${REASON_LABEL[k] ?? k}`, (m) => plat(f)(m) && m.reasonKey === k)}
-                    className="rounded-full border px-1.5 py-0.5 text-[10.5px] hover:bg-[var(--surface-2)]" style={k === "notFound" || k === "syncError" ? { color: "var(--critical, #b91c1c)" } : undefined}>
+                    className="rounded-full border px-1.5 py-0.5 text-[10.5px] hover:bg-[var(--surface-2)]">
                     {REASON_LABEL[k] ?? k} <strong>{n}</strong>
                   </button>
                 ))}
               </div>
-              <div className="mt-2 border-t pt-2 text-[11.5px]">
-                <span className="text-muted">Momence leads on this channel: </span>
-                {f.platform === "Other" ? <strong className="num">{num(f.momenceChannel)}</strong> : (
-                  <DrillCell spec={spec(`${f.platform} channel leads`, "leads", null, f.platform === "All" ? undefined : chIds(data, f.platform, null))} tip="All Momence website leads attributed to this channel this week, including ones without a backend submission.">
-                    <strong className="num">{num(f.momenceChannel)}</strong>
-                  </DrillCell>)}
+              <div className="mt-2 flex items-baseline justify-between border-t pt-2 text-[11.5px]">
+                <span className="text-muted">Momence leads on this channel</span>
+                <DrillCell spec={spec(`${f.platform} channel leads`, "leads", null, f.platform === "All" ? Object.entries(data.channelIds ?? {}).flatMap(([, v]) => v) : chIds(data, f.platform, null))} tip="Momence website leads credited to this channel (source of truth), including ones with no website-form record.">
+                  <strong className="num text-[14px]">{num(f.momenceChannel)}</strong>
+                </DrillCell>
               </div>
             </div>
           );
@@ -326,7 +332,7 @@ function AdCards({ rows, spec, showMissing }: { rows: AdPerf[]; spec: (t: string
                 {m("CTR · CPC", `${pctStr(r.ctr)}`, `CTR ${pctStr(r.ctr)} · CPC ${inr(r.cpc)}`)}
                 {m("Platform leads", num(r.platformLeads), r.platform === "Google" ? "Google conversions" : "Meta lead events")}
                 {m("CPL platform", r.cplPlatform == null ? "—" : inr(r.cplPlatform), "Spend ÷ platform leads")}
-                {m("Submissions", num(r.submissions), `Website submissions · ${pctStr(r.clickToSubmit)} of clicks`)}
+                {m("Tracked sign-ups", num(r.submissions), `Website sign-ups tied to this ad · ${pctStr(r.clickToSubmit)} of clicks`)}
                 {m("All conv.", num(r.platformConversions), r.platform === "Google" ? "Google all conversions" : "Meta website conversions")}
                 {m("Momence leads", `${num(r.momenceLeads)}${r.modelled ? " ≈" : ""}`, `Momence website leads attributed · ${pctStr(r.platformToMomence)} of platform leads`, "leads", r)}
                 {m("Cost / lead", r.costPerMomenceLead == null ? "—" : inr(r.costPerMomenceLead), "Spend ÷ Momence leads")}
@@ -397,7 +403,7 @@ function MissingTable({ id, rows, counts, filterLabel, onClear, onReason, backen
   return (
     <div id={id}>
       <Card
-        title="Submitted on the website but not counted in Momence"
+        title="Why ad leads are not new Momence leads"
         subtitle={backend.configured ? `Each website submission (Meta/Google/other) matched to Momence by Momence ID, then phone, then email. ${filterLabel ? `Filtered: ${filterLabel}.` : ""}` : "Connect the website backend (SUPABASE_LEADS_URL, SUPABASE_LEADS_SERVICE_KEY, SUPABASE_LEADS_TABLE) to list individual submissions and why they are missing."}
         actions={filterLabel ? <button className="text-[12px] hover:underline" onClick={onClear}>Clear filter</button> : null}
         padded={false}
@@ -426,27 +432,6 @@ function MissingTable({ id, rows, counts, filterLabel, onClear, onReason, backen
           </table>
         </div>
       </Card>
-    </div>
-  );
-}
-
-function Reconcile({ r, counts }: { r: NonNullable<Resp["reconciliation"]>; counts: Record<string, number> }) {
-  const parts = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${num(n)} ${REASON_LABEL[k] ?? k}`);
-  const box = "rounded-md border px-3 py-2 text-[12px] leading-relaxed";
-  return (
-    <div className="grid gap-2 p-3 md:grid-cols-2" style={{ borderTop: "1px solid var(--border)" }}>
-      <div className={box}>
-        <div className="text-faint text-[10.5px] uppercase">Website backend → Momence</div>
-        <span className="num font-semibold">{num(r.submissions)}</span>{" "}submissions ({num(r.uniquePeople)} unique people)
-        {" = "}<span className="num font-semibold">{num(r.matchedSubmissions)}</span>{" "}counted as this week&apos;s Momence leads
-        {" + "}<span className="num font-semibold">{num(r.notCounted)}</span>{" "}not counted{parts.length ? ` (${parts.join(", ")})` : ""}.
-      </div>
-      <div className={box}>
-        <div className="text-faint text-[10.5px] uppercase">Momence (source of truth)</div>
-        <span className="num font-semibold">{num(r.momenceLeads)}</span>{" "}website leads
-        {" = "}<span className="num font-semibold">{num(r.matchedLeads)}</span>{" "}matched to a submission
-        {" + "}<span className="num font-semibold">{num(r.momenceOnly)}</span>{" "}with no backend submission (other form, manual entry, or phone and email both differ).
-      </div>
     </div>
   );
 }

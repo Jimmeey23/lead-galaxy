@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { ExternalLink, ImageOff } from "lucide-react";
 import type { Creative } from "@/lib/ads/creatives";
+import { proxiedImage } from "@/lib/ads/creative-url";
 
 /** Fetch Meta creatives (thumbnail + preview data) for ad IDs or ad names. */
 export function useCreatives(keys: string[]) {
@@ -34,14 +35,14 @@ export function CreativeThumb({ c, size = 48, alt }: { c?: Creative; size?: numb
     <span className="relative inline-block shrink-0" style={box} onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
       {c?.thumbnail
         // eslint-disable-next-line @next/next/no-img-element
-        ? <img src={c.thumbnail} alt={alt} width={size} height={size} style={box} className="block max-w-none rounded-md object-cover" loading="lazy" referrerPolicy="no-referrer" />
+        ? <img src={proxiedImage(c.thumbnail)} alt={alt} width={size} height={size} style={box} className="block max-w-none rounded-md object-cover" loading="lazy" referrerPolicy="no-referrer" />
         : <span style={box} className="flex items-center justify-center rounded-md border" title={c && !c.loaded ? "Creative not available from Meta" : "Loading creative…"}><ImageOff size={14} className="text-faint" /></span>}
       {open && c && (c.images.length > 0 || c.headline || c.primaryText) && (
         <span className="absolute top-0 left-full z-40 ml-2 block w-72 rounded-xl border p-2.5 text-left text-[11.5px] shadow-xl" style={{ background: "var(--bg-elevated)" }}>
           {c.images.length > 0 && (
             <span className={c.images.length > 1 ? "grid grid-cols-2 gap-1" : "block"}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              {c.images.slice(0, 4).map((u) => <img key={u} src={u} alt="" className="w-full rounded-md object-cover" loading="lazy" referrerPolicy="no-referrer" />)}
+              {c.images.slice(0, 4).map((u) => <img key={u} src={proxiedImage(u)} alt="" className="w-full rounded-md object-cover" loading="lazy" referrerPolicy="no-referrer" />)}
             </span>
           )}
           <span className="text-faint mt-1.5 block text-[10.5px]">{c.format}{c.cta ? ` · ${c.cta}` : ""}</span>

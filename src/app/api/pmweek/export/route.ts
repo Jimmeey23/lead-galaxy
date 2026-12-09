@@ -1,6 +1,22 @@
 import { loadPmWeek } from "@/lib/pmweek-data";
 import { exportCsv, exportHtml } from "@/lib/pmweek-export";
 import { fetchCreatives, type Creative } from "@/lib/ads/creatives";
+import { isCreativeImageUrl } from "@/lib/ads/creative-url";
+
+/** Embed thumbnails as data URIs so the downloaded report shows them offline, in print, and in
+ *  browsers that block fbcdn.net; signed Meta URLs also expire within days. */
+async function inlineThumbnails(creatives: Record<string, Creative>) {
+  const list = Object.values(creatives).filter((c) => c.thumbnail && isCreativeImageUrl(c.thumbnail));
+  for (let i = 0; i < list.length; i += 8) {
+    await Promise.all(list.slice(i, i + 8).map(async (c) => {
+      const res = await fetch(c.thumbnail!, { redirect: "error", cache: "no-store" }).catch(() => null);
+      const type = res?.headers.get("content-type") ?? "";
+      if (!res?.ok || !type.startsWith("image/")) return;
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.byteLength <= 600_000) c.thumbnail = `data:${type.split(";")[0]};base64,${buf.toString("base64")}`;
+    }));
+  }
+}
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -16,8 +32,9 @@ export async function GET(req: Request) {
     const creatives: Record<string, Creative> = {};
     if (metaIds.length && (format === "html" || table === "ads")) {
       const res = await fetchCreatives(metaIds).catch(() => null);
-      for (const c of res?.creatives ?? []) if (c.adId) creatives[c.adId] = c;
+      for (const c of res?.creatives ?? []) if (c.adId) creatives[c.adId] = { ...c }; // copy: inlining must not touch the shared cache
     }
+    if (format === "html") await inlineThumbnails(creatives);
     const stamp = `${d.week.from}_to_${d.week.to}`;
     if (format === "csv") {
       return new Response(exportCsv(d, table, creatives), {
