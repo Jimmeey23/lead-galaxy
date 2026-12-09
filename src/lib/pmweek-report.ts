@@ -148,7 +148,7 @@ export function buildPmWeekReport(input: {
     bump(missingByStudio, studio);
     missing.push({
       submissionId: s.rowId, date: s.date, name: s.name, phone: s.phone10, email: s.email, location: studio,
-      platform: ad?.platform ?? platformOf(s), adId: ad?.adId ?? null, campaign: ad?.campaignName ?? s.utmCampaign,
+      platform: ad?.platform ?? (s.fbclid ? "Meta" : s.gclid ? "Google" : platformOf(s)), adId: ad?.adId ?? null, campaign: ad?.campaignName ?? s.utmCampaign,
       reason, reasonKey, matchedLeadId: lead?.id ?? null, matchedBy: by,
     });
   }
@@ -170,6 +170,7 @@ export function buildPmWeekReport(input: {
   const unmatchedMomence: { platform: Platform; key: string; leads: number; ids: string[] }[] = [];
   const unmatched = new Map<string, { platform: Platform; key: string; ids: string[] }>();
   const momenceByStudioPlatform = new Map<string, number>();
+  const channelIds: Record<string, string[]> = {};
 
   /*
    * Meta attribution without UTMs (website-conversion ads expose no per-person ad ID):
@@ -214,7 +215,7 @@ export function buildPmWeekReport(input: {
     if (exact.ad && exact.adLevel) plat = exact.ad.platform;
     else if (backendOn) plat = fbclidLeads.has(l.id) ? "Meta" : gclidLeads.has(l.id) ? "Google" : "Other";
     else plat = adWeight(metaDaily, l.studio, l.createdAt).length ? "Meta" : platformOf(l);
-    if (plat !== "Other") bump(momenceByStudioPlatform, `${l.studio}|${plat}`);
+    if (plat !== "Other") { bump(momenceByStudioPlatform, `${l.studio}|${plat}`); (channelIds[`${l.studio}|${plat}`] ??= []).push(l.id); }
     if (exact.ad && exact.adLevel) { credit(exact.ad, 1, l); continue; }
     const shares = plat === "Meta" ? adWeight(metaDaily, l.studio, l.createdAt) : plat === "Google" ? adWeight(input.google, l.studio, l.createdAt) : [];
     if (!shares.length) {
@@ -228,14 +229,26 @@ export function buildPmWeekReport(input: {
     for (const { ad, w } of shares) credit(ad, w, l);
   }
   for (const u of unmatched.values()) unmatchedMomence.push({ ...u, leads: u.ids.length });
+  const missingBySub = new Map(missing.map((m) => [m.submissionId, m]));
   for (const sub of subs) {
     const exact = resolveAd(sub);
     const studio = subStudio(sub, matchSubmission(sub).lead);
     const shares = exact.ad && exact.adLevel ? [{ ad: exact.ad, w: 1 }] : sub.fbclid ? adWeight(metaDaily, studio, sub.date) : sub.gclid ? adWeight(input.google, studio, sub.date) : [];
     for (const { ad, w } of shares) { const k = keyOf(ad); if (!perf.has(k)) perf.set(k, blank(ad)); perf.get(k)!.submissions += w; }
+    // Not-counted submissions without an exact ad ID: allocate to ads by the same click-ID share.
+    const m = missingBySub.get(sub.rowId);
+    if (m && !m.adId && shares.length) {
+      const top = [...shares].sort((a, b) => b.w - a.w)[0].ad;
+      m.platform = top.platform; m.campaign = top.campaignName;
+      for (const { ad, w } of shares) {
+        const p = perf.get(keyOf(ad))!;
+        p.missing += w; p.reasons[m.reasonKey] = (p.reasons[m.reasonKey] ?? 0) + w;
+        if (w < 1) p.modelled = true;
+      }
+    }
   }
   for (const m of missing) {
-    if (!m.adId) continue;
+    if (!m.adId || missingBySub.get(m.submissionId) !== m) continue;
     const p = [...perf.values()].find((x) => x.adId === m.adId);
     if (p) { p.missing++; p.reasons[m.reasonKey] = (p.reasons[m.reasonKey] ?? 0) + 1; }
   }
@@ -303,7 +316,7 @@ export function buildPmWeekReport(input: {
     notCounted: missing.length, momenceLeads: weekLeads.length, momenceOnly: momenceOnlyIds.length, momenceOnlyIds, momenceOnlyByStudio,
     uniquePeople: new Set(subs.map((s) => s.phone10 || s.email || s.momenceId || s.rowId)).size,
   };
-  return { reconciliation, locations, total, missing, reasonCounts, ads, campaigns, unmatchedMomence: unmatchedMomence.sort((a, b) => b.leads - a.leads), weekLeadCount: weekLeads.length };
+  return { channelIds, reconciliation, locations, total, missing, reasonCounts, ads, campaigns, unmatchedMomence: unmatchedMomence.sort((a, b) => b.leads - a.leads), weekLeadCount: weekLeads.length };
 }
 
 export type PmWeekReport = ReturnType<typeof buildPmWeekReport>;

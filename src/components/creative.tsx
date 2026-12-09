@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { ExternalLink, ImageOff } from "lucide-react";
-import type { Creative } from "@/app/api/creatives/route";
+import type { Creative } from "@/lib/ads/creatives";
 
 /** Fetch Meta creatives (thumbnail + preview data) for ad IDs or ad names. */
 export function useCreatives(keys: string[]) {

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, CircleSlash } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CircleSlash, Download } from "lucide-react";
 import { Card, Chip, EmptyState, Select, Skeleton } from "./ui";
 import { DrillCell, type DrillSpec } from "./drill";
 import { CreativeThumb, useCreatives } from "./creative";
@@ -84,6 +84,7 @@ export function PmWeekModule() {
           <SourceChip label="Google Ads" s={data.sources.google} extra={`${data.sources.google.ads} ads`} />
           <SourceChip label="Website backend" s={data.sources.backend} extra={`${data.sources.backend.rows} submissions`} />
         </div>
+        <ExportMenu offset={offset} />
       </div>
 
       <LocationTable data={data} spec={spec} showMissing={showMissing} />
@@ -124,9 +125,9 @@ function LocationTable({ data, spec, showMissing }: { data: Resp; spec: (t: stri
         {STAGES.map((s) => <td key={s} className={td}><DrillCell spec={spec(name, `stage:${s}`, studio)} tip={tip(s, r.stages[s] ?? 0)}>{num(r.stages[s] ?? 0)}</DrillCell></td>)}
         <td className={td}><DrillCell spec={spec(name, "trials", studio)} tip={tip("Trials (check-in after lead)", r.trials)}>{num(r.trials)}</DrillCell></td>
         <td className={td} style={{ color: "var(--positive)" }}><DrillCell spec={spec(name, "converted", studio)} tip={tip("Converted (Sales truth)", r.converted)}>{num(r.converted)}</DrillCell><span className="text-faint block text-[10px]">{pctStr(r.conversionRate)}</span></td>
-        <td className={td + " border-l"}><DrillCell spec={spec(name, "leads", studio)} tip={`Momence leads tagged Meta: ${num(r.momenceMeta)}. Click for this location's leads.`}>{num(r.momenceMeta)}</DrillCell></td>
+        <td className={td + " border-l"}><DrillCell spec={spec(`${name} · Meta channel`, "leads", null, chIds(data, "Meta", total ? null : r.studio))} tip={`Momence leads attributed to Meta (backend click ID, else studio with live ads): ${num(r.momenceMeta)}. Click for exactly these leads.`}>{num(r.momenceMeta)}</DrillCell></td>
         <td className={td} title={`Meta-reported leads for campaigns attributed to ${name} by campaign name · spend ${inr(r.metaSpend)}`}>{num(r.metaLeads)}<span className="text-faint block text-[10px]">{inrCompact(r.metaSpend)}</span></td>
-        <td className={td}><DrillCell spec={spec(name, "leads", studio)} tip={`Momence leads tagged Google: ${num(r.momenceGoogle)}. Click for this location's leads.`}>{num(r.momenceGoogle)}</DrillCell></td>
+        <td className={td}><DrillCell spec={spec(`${name} · Google channel`, "leads", null, chIds(data, "Google", total ? null : r.studio))} tip={`Momence leads attributed to Google (backend click ID, else studio with live ads): ${num(r.momenceGoogle)}. Click for exactly these leads.`}>{num(r.momenceGoogle)}</DrillCell></td>
         <td className={td} title={`Google-reported conversions for campaigns attributed to ${name} · spend ${inr(r.googleSpend)}`}>{num(r.googleLeads)}<span className="text-faint block text-[10px]">{inrCompact(r.googleSpend)}</span></td>
         <td className={td + " border-l"} title="Website backend submissions in the week (every form fill, before de-duplication)">{num(r.submissions)}</td>
         <td className={td} title="Momence leads of this week that have a matching website submission (one per person)">{num(r.matched)}</td>
@@ -220,7 +221,7 @@ function AdTable({ rows, level, spec, showMissing }: { rows: AdPerf[]; level: "a
         <td className={td}>
           <button className="num hover:underline" style={{ color: r.missing ? "var(--warning)" : undefined }}
             title={Object.entries(r.reasons).map(([k, n]) => `${REASON_LABEL[k] ?? k}: ${n}`).join("\n") || "All submissions found in Momence"}
-            onClick={() => showMissing(name, isTotal ? () => true : level === "ad" ? (m) => m.adId === r.adId : (m) => m.campaign === r.campaignName)}>{num(r.missing)}</button>
+            onClick={() => showMissing(name, isTotal ? () => true : level === "ad" ? (m) => m.adId === r.adId || (!m.adId && m.campaign === r.campaignName) : (m) => m.campaign === r.campaignName)}>{num(r.missing)}</button>
         </td>
       </tr>
     );
@@ -289,6 +290,38 @@ function Reconcile({ r, counts }: { r: NonNullable<Resp["reconciliation"]>; coun
         {" = "}<span className="num font-semibold">{num(r.matchedLeads)}</span>{" "}matched to a submission
         {" + "}<span className="num font-semibold">{num(r.momenceOnly)}</span>{" "}with no backend submission (other form, manual entry, or phone and email both differ).
       </div>
+    </div>
+  );
+}
+
+const chIds = (data: Resp, plat: string, studio: string | null) =>
+  Object.entries(data.channelIds ?? {}).filter(([k]) => k.endsWith(`|${plat}`) && (!studio || k === `${studio}|${plat}`)).flatMap(([, v]) => v);
+
+function ExportMenu({ offset }: { offset: number }) {
+  const [open, setOpen] = useState(false);
+  const href = (q: string) => `/api/pmweek/export?offset=${offset}&${q}`;
+  const items: [string, string, string][] = [
+    ["Full report (HTML → print to PDF)", "format=html", "Summary, insights, locations, reconciliation, campaigns, creatives, missing leads, method"],
+    ["Ads + creatives (CSV)", "format=csv&table=ads", "Every ad with creative text, thumbnail URL and all metrics"],
+    ["Campaigns (CSV)", "format=csv&table=campaigns", ""],
+    ["Locations (CSV)", "format=csv&table=locations", ""],
+    ["Not in Momence (CSV)", "format=csv&table=missing", "Phones masked to last 4 digits"],
+  ];
+  return (
+    <div className="relative">
+      <button className="btn flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px] font-medium" onClick={() => setOpen((o) => !o)} title="Export this PM week">
+        <Download size={13} /> Export
+      </button>
+      {open && (
+        <div className="card absolute right-0 z-30 mt-1 w-[300px] p-1 shadow-lg" onMouseLeave={() => setOpen(false)}>
+          {items.map(([label, q, hint]) => (
+            <a key={q} href={href(q)} download className="block rounded px-2.5 py-1.5 text-[12px] hover:bg-[var(--surface-2)]" onClick={() => setOpen(false)}>
+              <div className="font-medium">{label}</div>{hint && <div className="text-faint text-[10.5px]">{hint}</div>}
+            </a>
+          ))}
+          <div className="text-faint px-2.5 py-1 text-[10.5px]">The full report takes ~20–40 s (live Meta creatives).</div>
+        </div>
+      )}
     </div>
   );
 }
