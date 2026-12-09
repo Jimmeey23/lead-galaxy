@@ -128,7 +128,9 @@ function LocationTable({ data, spec, showMissing }: { data: Resp; spec: (t: stri
         <td className={td} title={`Meta-reported leads for campaigns attributed to ${name} by campaign name · spend ${inr(r.metaSpend)}`}>{num(r.metaLeads)}<span className="text-faint block text-[10px]">{inrCompact(r.metaSpend)}</span></td>
         <td className={td}><DrillCell spec={spec(name, "leads", studio)} tip={`Momence leads tagged Google: ${num(r.momenceGoogle)}. Click for this location's leads.`}>{num(r.momenceGoogle)}</DrillCell></td>
         <td className={td} title={`Google-reported conversions for campaigns attributed to ${name} · spend ${inr(r.googleSpend)}`}>{num(r.googleLeads)}<span className="text-faint block text-[10px]">{inrCompact(r.googleSpend)}</span></td>
-        <td className={td + " border-l"} title="Website backend submissions in the week">{num(r.submissions)}</td>
+        <td className={td + " border-l"} title="Website backend submissions in the week (every form fill, before de-duplication)">{num(r.submissions)}</td>
+        <td className={td} title="Momence leads of this week that have a matching website submission (one per person)">{num(r.matched)}</td>
+        <td className={td}><DrillCell spec={spec(name + " · in Momence, no website submission", "leads", null, total ? (data.reconciliation?.momenceOnlyIds ?? []) : (data.reconciliation?.momenceOnlyByStudio[r.studio] ?? []))} tip="Momence website leads with no matching backend submission (other form, manual entry, or phone/email changed). Click for leads.">{num(r.momenceOnly)}</DrillCell></td>
         <td className={td}>
           <button className="num hover:underline" style={{ color: r.missing ? "var(--warning)" : undefined }} title="Submissions not counted as a Momence lead this week — click to see each with its reason"
             onClick={() => showMissing(name, (m) => total || m.location === r.studio)}>{num(r.missing)}</button>
@@ -141,11 +143,11 @@ function LocationTable({ data, spec, showMissing }: { data: Resp; spec: (t: stri
       <div className="overflow-auto">
         <table className="w-full text-[12.5px]">
           <thead style={{ background: "var(--surface-2)" }}>
-            <tr className="text-faint text-[10px] uppercase"><th className="px-3 py-1" /><th colSpan={9} className="px-3 py-1 text-center">Momence</th><th colSpan={2} className="border-l px-3 py-1 text-center">Meta</th><th colSpan={2} className="px-3 py-1 text-center">Google</th><th colSpan={2} className="border-l px-3 py-1 text-center">Website backend</th></tr>
+            <tr className="text-faint text-[10px] uppercase"><th className="px-3 py-1" /><th colSpan={9} className="px-3 py-1 text-center">Momence</th><th colSpan={2} className="border-l px-3 py-1 text-center">Meta</th><th colSpan={2} className="px-3 py-1 text-center">Google</th><th colSpan={4} className="border-l px-3 py-1 text-center">Website backend</th></tr>
             <tr className="text-faint text-[10.5px] uppercase">
               <th className="px-3 py-2 text-left">Location</th><th className={th}>Leads</th>{STAGES.map((s) => <th key={s} className={th}>{s}</th>)}<th className={th}>Trials</th><th className={th}>Converted</th>
               <th className={th + " border-l"}>In Momence</th><th className={th}>Platform leads</th><th className={th}>In Momence</th><th className={th}>Platform conv.</th>
-              <th className={th + " border-l"}>Submissions</th><th className={th}>Not in Momence</th>
+              <th className={th + " border-l"}>Submissions</th><th className={th}>Matched</th><th className={th}>Momence only</th><th className={th}>Not in Momence</th>
             </tr>
           </thead>
           <tbody>{data.locations.map((r) => row(r))}</tbody>
@@ -153,6 +155,7 @@ function LocationTable({ data, spec, showMissing }: { data: Resp; spec: (t: stri
         </table>
         {!data.locations.length && <EmptyState title="No website leads this PM week" />}
       </div>
+      {data.reconciliation && data.sources.backend.configured && <Reconcile r={data.reconciliation} counts={data.reasonCounts} />}
     </Card>
   );
 }
@@ -254,7 +257,7 @@ function MissingTable({ id, rows, counts, filterLabel, onClear, onReason, backen
             <tbody>{rows.map((m) => (
               <tr key={m.submissionId} className="border-t align-top hover:bg-[var(--surface-2)]">
                 <td className="num px-3 py-2 whitespace-nowrap">{fmtDate(m.date)}</td>
-                <td className="px-3 py-2"><div className="font-medium">{m.name || "—"}</div><div className="text-faint text-[10.5px]">{m.phone ? `••••${m.phone.slice(-4)}` : ""}{m.email ? ` · ${m.email}` : ""}</div></td>
+                <td className="px-3 py-2"><div className="font-medium">{m.name || "—"}</div><div className="text-faint text-[10.5px]">{[m.phone ? `••••${m.phone.slice(-4)}` : "", m.email].filter(Boolean).join(" · ")}</div></td>
                 <td className="px-3 py-2">{m.location}</td>
                 <td className="px-3 py-2">{m.platform}<div className="text-faint text-[10.5px]">{m.campaign || "—"}{m.adId ? ` · ad ${m.adId}` : ""}</div></td>
                 <td className="px-3 py-2"><Chip tone={m.reasonKey === "notFound" || m.reasonKey === "syncError" ? "critical" : "warning"}>{REASON_LABEL[m.reasonKey]}</Chip><div className="mt-1 text-[11.5px]">{m.reason}</div></td>
@@ -265,6 +268,27 @@ function MissingTable({ id, rows, counts, filterLabel, onClear, onReason, backen
           </table>
         </div>
       </Card>
+    </div>
+  );
+}
+
+function Reconcile({ r, counts }: { r: NonNullable<Resp["reconciliation"]>; counts: Record<string, number> }) {
+  const parts = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${num(n)} ${REASON_LABEL[k] ?? k}`);
+  const box = "rounded-md border px-3 py-2 text-[12px] leading-relaxed";
+  return (
+    <div className="grid gap-2 p-3 md:grid-cols-2" style={{ borderTop: "1px solid var(--border)" }}>
+      <div className={box}>
+        <div className="text-faint text-[10.5px] uppercase">Website backend → Momence</div>
+        <span className="num font-semibold">{num(r.submissions)}</span>{" "}submissions ({num(r.uniquePeople)} unique people)
+        {" = "}<span className="num font-semibold">{num(r.matchedSubmissions)}</span>{" "}counted as this week&apos;s Momence leads
+        {" + "}<span className="num font-semibold">{num(r.notCounted)}</span>{" "}not counted{parts.length ? ` (${parts.join(", ")})` : ""}.
+      </div>
+      <div className={box}>
+        <div className="text-faint text-[10.5px] uppercase">Momence (source of truth)</div>
+        <span className="num font-semibold">{num(r.momenceLeads)}</span>{" "}website leads
+        {" = "}<span className="num font-semibold">{num(r.matchedLeads)}</span>{" "}matched to a submission
+        {" + "}<span className="num font-semibold">{num(r.momenceOnly)}</span>{" "}with no backend submission (other form, manual entry, or phone and email both differ).
+      </div>
     </div>
   );
 }

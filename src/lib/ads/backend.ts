@@ -16,15 +16,15 @@ export type BackendResult = { configured: boolean; rows: Submission[]; columns: 
 const CANDIDATES: Record<keyof Omit<Submission, "rowId" | "date">, string[]> = {
   createdAt: ["created_at", "submitted_at", "inserted_at", "timestamp", "createdat"],
   name: ["full_name", "name", "fullname", "first_name"],
-  phone10: ["phone", "phone_number", "mobile", "mobile_number", "contact_number", "whatsapp"],
+  phone10: ["phone_e164", "phone", "phone_number", "mobile", "mobile_number", "contact_number", "whatsapp"],
   email: ["email", "email_address"],
-  momenceId: ["momence_lead_id", "momence_id", "lead_id", "customer_lead_id", "momence_customer_id", "momence_member_id"],
+  momenceId: ["momence_lead_id", "momence_id", "lead_id", "customer_lead_id", "momence_customer_id", "momence_member_id", "member_id"],
   fbclid: ["fbclid", "fbc", "fb_click_id", "_fbc"],
   gclid: ["gclid", "gbraid", "wbraid", "google_click_id"],
   utmSource: ["utm_source"], utmMedium: ["utm_medium"], utmCampaign: ["utm_campaign"], utmContent: ["utm_content"], utmTerm: ["utm_term"],
   location: ["studio", "location", "center", "centre", "branch", "studio_name"],
-  syncStatus: ["momence_status", "sync_status", "status"],
-  syncError: ["momence_error", "sync_error", "error", "error_message"],
+  syncStatus: ["momence_status", "sync_status", "status", "lead_webhook_ok"],
+  syncError: ["momence_error", "sync_error", "lead_webhook_error", "error", "error_message"],
 };
 
 const env = (k: string) => (process.env[k] ?? "").trim();
@@ -65,8 +65,8 @@ export async function backendSubmissions(from: string, to: string): Promise<Back
       const createdAt = String(r[created] ?? "");
       return {
         rowId: String(r.id ?? r.uuid ?? i), createdAt, date: istDate(createdAt),
-        name: get(r, "name"), phone10: phone10(get(r, "phone10")), email: get(r, "email").toLowerCase(),
-        momenceId: get(r, "momenceId"), fbclid: get(r, "fbclid"), gclid: get(r, "gclid"),
+        name: [get(r, "name"), lower.has("first_name") && lower.has("last_name") ? String(r[lower.get("last_name")!] ?? "").trim() : ""].filter(Boolean).join(" "), phone10: phone10(get(r, "phone10")), email: get(r, "email").toLowerCase(),
+        momenceId: get(r, "momenceId"), fbclid: get(r, "fbclid") || (lower.has("fbc") ? String(r[lower.get("fbc")!] ?? "").trim() : ""), gclid: get(r, "gclid"),
         utmSource: get(r, "utmSource"), utmMedium: get(r, "utmMedium"), utmCampaign: get(r, "utmCampaign"), utmContent: get(r, "utmContent"), utmTerm: get(r, "utmTerm"),
         location: get(r, "location"), syncStatus: get(r, "syncStatus"), syncError: get(r, "syncError"),
       } satisfies Submission;

@@ -28,7 +28,7 @@ export type AdPerf = {
 };
 
 export type LocationRow = StudioStageRow & {
-  submissions: number; missing: number;
+  submissions: number; missing: number; matched: number; momenceOnly: number;
   metaLeads: number; metaSpend: number; googleLeads: number; googleSpend: number;
   momenceMeta: number; momenceGoogle: number;
 };
@@ -83,6 +83,7 @@ export function buildPmWeekReport(input: {
 
   // Indexes for matching submissions → Momence leads.
   const byId = new Map(all.map((l) => [l.id, l]));
+  const byMember = new Map(all.filter((l) => l.memberId).map((l) => [String(l.memberId), l]));
   const byPhone = new Map<string, Lead[]>();
   const byEmail = new Map<string, Lead[]>();
   for (const l of all) {
@@ -96,6 +97,7 @@ export function buildPmWeekReport(input: {
 
   const matchSubmission = (s: Submission): { lead: Lead | null; by: string | null } => {
     if (s.momenceId && byId.has(s.momenceId)) return { lead: byId.get(s.momenceId)!, by: "Momence ID" };
+    if (s.momenceId && byMember.has(s.momenceId)) return { lead: byMember.get(s.momenceId)!, by: "Momence member ID" };
     const candidates = [...(byPhone.get(s.phone10) ?? []), ...(byEmail.get(s.email) ?? [])];
     if (!candidates.length) return { lead: null, by: null };
     const inWk = candidates.filter((l) => weekIds.has(l.id));
@@ -115,6 +117,9 @@ export function buildPmWeekReport(input: {
   const missingByStudio = new Map<string, number>();
   const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
 
+  let matchedSubs = 0;
+  const leadOwner = new Map<string, Submission>();
+  const matchedLeadIds = new Set<string>();
   for (const s of subs) {
     const { lead, by } = matchSubmission(s);
     if (lead && s.fbclid) fbclidLeads.add(lead.id);
@@ -124,9 +129,11 @@ export function buildPmWeekReport(input: {
     const studio = subStudio(s, lead);
     bump(subsByStudio, studio);
     const person = s.phone10 || s.email || s.momenceId;
-    const prior = person ? firstByPerson.get(person) : undefined;
-    if (person && !prior) firstByPerson.set(person, s);
-    if (lead && weekIds.has(lead.id) && !prior) continue; // present in Momence for this week
+    const claimed = lead ? leadOwner.get(lead.id) : undefined;
+    const prior = (person ? firstByPerson.get(person) : undefined) ?? claimed;
+    if (person && !firstByPerson.has(person)) firstByPerson.set(person, s);
+    if (lead && !claimed) leadOwner.set(lead.id, s);
+    if (lead && weekIds.has(lead.id) && !prior) { matchedSubs++; matchedLeadIds.add(lead.id); continue; } // present in Momence for this week
     const fmt = (d: string | null) => (d ? new Date(d + "T00:00:00Z").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "unknown date");
     let reasonKey: MissingRow["reasonKey"];
     let reason: string;
@@ -136,7 +143,7 @@ export function buildPmWeekReport(input: {
     else if (lead && lead.createdAt && lead.createdAt > to) { reasonKey = "later"; reason = `Reached Momence on ${fmt(lead.createdAt)}, after this PM week — counted in a later week.`; }
     else if (lead && !lead.website) { reasonKey = "otherSource"; reason = `In Momence under source “${lead.sourceName || "blank"}” — not a Website source, so outside report scope.`; }
     else if (lead) { reasonKey = "notWebsiteScope"; reason = `In Momence (#${lead.id}) but excluded from scope (${lead.momenceMissing ? "not returned by the Momence API" : "source rule"}).`; }
-    else if (s.syncError || /fail|error/i.test(s.syncStatus)) { reasonKey = "syncError"; reason = `Website → Momence sync failed: ${s.syncError || s.syncStatus}.`; }
+    else if (s.syncError || /fail|error|^false$/i.test(s.syncStatus)) { reasonKey = "syncError"; reason = `Website → Momence sync failed: ${s.syncError || s.syncStatus}.`; }
     else { reasonKey = "notFound"; reason = "No Momence lead with this phone, email or ID — the submission never reached Momence (check the website → Momence integration)."; }
     bump(missingByStudio, studio);
     missing.push({
@@ -259,6 +266,8 @@ export function buildPmWeekReport(input: {
 
   // Locations: Momence stage table + backend + platform (platform split by campaign-name studio).
   const summary = studioStageSummary(weekLeads);
+  const matchedByStudio = new Map<string, number>();
+  for (const l of weekLeads) if (matchedLeadIds.has(l.id)) bump(matchedByStudio, l.studio);
   const platformByStudio = new Map<string, { metaLeads: number; metaSpend: number; googleLeads: number; googleSpend: number }>();
   for (const a of ads) {
     const s = platformByStudio.get(a.studio) ?? { metaLeads: 0, metaSpend: 0, googleLeads: 0, googleSpend: 0 };
@@ -272,7 +281,8 @@ export function buildPmWeekReport(input: {
     const sum = (f: (k: string) => number) => keys.reduce((n, k) => n + f(k), 0);
     return {
       ...r,
-      submissions: sum((k) => subsByStudio.get(k) ?? 0), missing: sum((k) => missingByStudio.get(k) ?? 0),
+      submissions: sum((k) => subsByStudio.get(k) ?? 0),
+      matched: sum((k) => matchedByStudio.get(k) ?? 0), momenceOnly: backendOn ? r.leads - sum((k) => matchedByStudio.get(k) ?? 0) : 0, missing: sum((k) => missingByStudio.get(k) ?? 0),
       metaLeads: sum((k) => platformByStudio.get(k)?.metaLeads ?? 0), metaSpend: sum((k) => platformByStudio.get(k)?.metaSpend ?? 0),
       googleLeads: sum((k) => platformByStudio.get(k)?.googleLeads ?? 0), googleSpend: sum((k) => platformByStudio.get(k)?.googleSpend ?? 0),
       momenceMeta: sum((k) => momenceByStudioPlatform.get(`${k}|Meta`) ?? 0), momenceGoogle: sum((k) => momenceByStudioPlatform.get(`${k}|Google`) ?? 0),
@@ -283,7 +293,17 @@ export function buildPmWeekReport(input: {
   const total = extend(summary.total, [...studios]);
 
   const reasonCounts = missing.reduce<Record<string, number>>((m, r) => ((m[r.reasonKey] = (m[r.reasonKey] ?? 0) + 1), m), {});
-  return { locations, total, missing, reasonCounts, ads, campaigns, unmatchedMomence: unmatchedMomence.sort((a, b) => b.leads - a.leads), weekLeadCount: weekLeads.length };
+  // Reconciliation: submissions = matched + every justified miss; Momence = matched leads + Momence-only leads.
+  const momenceOnlyLeads = backendOn ? weekLeads.filter((l) => !matchedLeadIds.has(l.id)) : [];
+  const momenceOnlyIds = momenceOnlyLeads.map((l) => l.id);
+  const momenceOnlyByStudio: Record<string, string[]> = {};
+  for (const l of momenceOnlyLeads) (momenceOnlyByStudio[l.studio] ??= []).push(l.id);
+  const reconciliation = {
+    submissions: subs.length, matchedSubmissions: matchedSubs, matchedLeads: matchedLeadIds.size,
+    notCounted: missing.length, momenceLeads: weekLeads.length, momenceOnly: momenceOnlyIds.length, momenceOnlyIds, momenceOnlyByStudio,
+    uniquePeople: new Set(subs.map((s) => s.phone10 || s.email || s.momenceId || s.rowId)).size,
+  };
+  return { reconciliation, locations, total, missing, reasonCounts, ads, campaigns, unmatchedMomence: unmatchedMomence.sort((a, b) => b.leads - a.leads), weekLeadCount: weekLeads.length };
 }
 
 export type PmWeekReport = ReturnType<typeof buildPmWeekReport>;
