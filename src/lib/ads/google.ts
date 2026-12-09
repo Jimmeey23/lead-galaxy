@@ -17,8 +17,10 @@ async function accessToken(): Promise<string> {
     method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ client_id: env("GOOGLE_ADS_CLIENT_ID"), client_secret: env("GOOGLE_ADS_CLIENT_SECRET"), refresh_token: env("GOOGLE_ADS_REFRESH_TOKEN"), grant_type: "refresh_token" }),
   });
-  const j = (await res.json()) as { access_token?: string; expires_in?: number; error_description?: string; error?: string };
+  const j = (await res.json()) as { access_token?: string; expires_in?: number; scope?: string; error_description?: string; error?: string };
   if (!res.ok || !j.access_token) throw new Error(`Google OAuth: ${j.error_description ?? j.error ?? res.status}`);
+  if (j.scope && !j.scope.split(" ").includes("https://www.googleapis.com/auth/adwords"))
+    throw new Error("Google Ads: refresh token lacks the https://www.googleapis.com/auth/adwords scope — re-authorise with that scope");
   st.token = { v: j.access_token, exp: Date.now() + (j.expires_in ?? 3600) * 1000 };
   return j.access_token;
 }
@@ -28,7 +30,9 @@ type Row = { campaign?: { id?: string; name?: string }; adGroup?: { name?: strin
 export async function googleAdInsights(from: string, to: string): Promise<PlatformResult> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new Error("bad date");
   const need = ["GOOGLE_ADS_DEVELOPER_TOKEN", "GOOGLE_ADS_CLIENT_ID", "GOOGLE_ADS_CLIENT_SECRET", "GOOGLE_ADS_REFRESH_TOKEN", "GOOGLE_ADS_CUSTOMER_ID"];
-  if (need.some((k) => !env(k))) return { configured: false, rows: [], errors: [] };
+  const missing = need.filter((k) => !env(k));
+  if (missing.length === need.length) return { configured: false, rows: [], errors: [] };
+  if (missing.length) return { configured: true, rows: [], errors: [`Google Ads: missing ${missing.join(", ")}`] };
   const key = `${from}|${to}`;
   const hit = st.memo.get(key);
   if (hit && Date.now() - hit.at < 15 * 60_000) return hit.v;
