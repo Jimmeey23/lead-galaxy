@@ -14,6 +14,10 @@ export type MissingRow = {
   platform: Platform; adId: string | null; campaign: string;
   reason: string; reasonKey: "duplicate" | "existing" | "later" | "otherSource" | "notWebsiteScope" | "syncError" | "incomplete" | "notFound";
   matchedLeadId: string | null; matchedBy: string | null;
+  /** Evidence: each lookup that was run and what it found. */
+  checks: string[];
+  /** What to do about it. */
+  action: string;
 };
 
 export type AdPerf = {
@@ -23,8 +27,31 @@ export type AdPerf = {
   submissions: number; momenceLeads: number; trials: number; converted: number; sales: number;
   costPerMomenceLead: number | null; costPerConversion: number | null; trialRate: number; conversionRate: number; roas: number | null;
   missing: number; reasons: Record<string, number>; momenceIds: string[];
+  /** Momence stage groups of the attributed leads. */
+  stages: Record<string, number>;
+  /** Clicks → website submissions, %. Platform leads → Momence leads, %. */
+  clickToSubmit: number; platformToMomence: number;
+  insights: AdInsight[];
   /** True when Momence outcomes are assigned by weighted pick rather than exact per-lead ad IDs. */
   modelled?: boolean;
+};
+
+export type AdInsight = { tone: "good" | "warn" | "bad" | "info"; text: string };
+export type FunnelRow = {
+  platform: "Meta" | "Google" | "Other" | "All";
+  platformLeads: number; spend: number; submissions: number; unique: number; inMomence: number; notInMomence: number;
+  momenceChannel: number; reasons: Record<string, number>;
+};
+const REASON_SHORT: Record<string, string> = { duplicate: "duplicate", existing: "already in Momence", later: "after the week", otherSource: "other source", notWebsiteScope: "out of scope", syncError: "sync error", incomplete: "incomplete", notFound: "never reached Momence" };
+export const REASON_ACTION: Record<MissingRow["reasonKey"], string> = {
+  duplicate: "No action — the person is already counted once. Platforms count each form fill, so this inflates platform leads.",
+  existing: "No new lead expected. Treat as a returning enquiry; check whether the existing lead needs re-engaging.",
+  later: "No action — it is counted in the week it reached Momence.",
+  otherSource: "Momence source differs from Website. If it truly came from the website, correct the source in Momence.",
+  notWebsiteScope: "Check the lead in Momence; it exists but is filtered out of the website scope.",
+  syncError: "Fix the website → Momence sync and create this lead manually in Momence.",
+  incomplete: "Add required-field validation on the website form (phone or email).",
+  notFound: "Create the lead in Momence manually and check the website → Momence integration logs for this submission.",
 };
 
 export type LocationRow = StudioStageRow & {
@@ -117,6 +144,25 @@ export function buildPmWeekReport(input: {
   const missingByStudio = new Map<string, number>();
   const bump = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
 
+  // Funnel by submission platform (click ID first, then resolved ad, then UTMs).
+  const fun = new Map<string, { subs: number; people: Set<string>; inM: number; out: number; reasons: Record<string, number> }>();
+  const funOf = (k: string) => fun.get(k) ?? fun.set(k, { subs: 0, people: new Set(), inM: 0, out: 0, reasons: {} }).get(k)!;
+  const fmtD = (d: string | null) => (d ? new Date(d + "T00:00:00Z").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "unknown date");
+  const desc = (l: Lead) => `#${l.id} (created ${fmtD(l.createdAt)}, source “${l.sourceName || "blank"}”, stage “${l.stageName || "—"}”)`;
+  const evidence = (s: Submission, prior: Submission | undefined): string[] => {
+    const out: string[] = [];
+    if (s.momenceId) out.push(`Momence ID on submission ${s.momenceId}: ${byId.has(s.momenceId) ? `lead ${desc(byId.get(s.momenceId)!)}` : byMember.has(s.momenceId) ? `member of lead ${desc(byMember.get(s.momenceId)!)}` : "no lead or member with this ID"}.`);
+    else out.push("No Momence ID was written back to the submission.");
+    if (s.phone10) { const ls = byPhone.get(s.phone10) ?? []; out.push(`Phone ••••${s.phone10.slice(-4)}: ${ls.length ? ls.map(desc).join("; ") : "no Momence lead"}.`); }
+    else out.push("No phone on submission.");
+    if (s.email) { const ls = byEmail.get(s.email) ?? []; out.push(`Email ${s.email}: ${ls.length ? ls.map(desc).join("; ") : "no Momence lead"}.`); }
+    else out.push("No email on submission.");
+    if (prior) out.push(`Earlier submission by the same person on ${fmtD(prior.date)}${prior.location ? ` (${prior.location})` : ""}.`);
+    out.push(`Click ID: ${s.fbclid ? "fbclid (Meta)" : s.gclid ? "gclid (Google)" : "none"}${s.utmCampaign ? ` · utm_campaign “${s.utmCampaign}”` : ""}.`);
+    if (s.syncStatus || s.syncError) out.push(`Website → Momence sync: ${s.syncError || s.syncStatus}.`);
+    return out;
+  };
+
   let matchedSubs = 0;
   const leadOwner = new Map<string, Submission>();
   const matchedLeadIds = new Set<string>();
@@ -129,11 +175,13 @@ export function buildPmWeekReport(input: {
     const studio = subStudio(s, lead);
     bump(subsByStudio, studio);
     const person = s.phone10 || s.email || s.momenceId;
+    const sp: Platform = s.fbclid ? "Meta" : s.gclid ? "Google" : ad?.platform ?? platformOf(s);
+    const fr = funOf(sp); fr.subs++; fr.people.add(person || s.rowId);
     const claimed = lead ? leadOwner.get(lead.id) : undefined;
     const prior = (person ? firstByPerson.get(person) : undefined) ?? claimed;
     if (person && !firstByPerson.has(person)) firstByPerson.set(person, s);
     if (lead && !claimed) leadOwner.set(lead.id, s);
-    if (lead && weekIds.has(lead.id) && !prior) { matchedSubs++; matchedLeadIds.add(lead.id); continue; } // present in Momence for this week
+    if (lead && weekIds.has(lead.id) && !prior) { fr.inM++; matchedSubs++; matchedLeadIds.add(lead.id); continue; } // present in Momence for this week
     const fmt = (d: string | null) => (d ? new Date(d + "T00:00:00Z").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "unknown date");
     let reasonKey: MissingRow["reasonKey"];
     let reason: string;
@@ -146,10 +194,12 @@ export function buildPmWeekReport(input: {
     else if (s.syncError || /fail|error|^false$/i.test(s.syncStatus)) { reasonKey = "syncError"; reason = `Website → Momence sync failed: ${s.syncError || s.syncStatus}.`; }
     else { reasonKey = "notFound"; reason = "No Momence lead with this phone, email or ID — the submission never reached Momence (check the website → Momence integration)."; }
     bump(missingByStudio, studio);
+    fr.out++; fr.reasons[reasonKey] = (fr.reasons[reasonKey] ?? 0) + 1;
     missing.push({
       submissionId: s.rowId, date: s.date, name: s.name, phone: s.phone10, email: s.email, location: studio,
       platform: ad?.platform ?? (s.fbclid ? "Meta" : s.gclid ? "Google" : platformOf(s)), adId: ad?.adId ?? null, campaign: ad?.campaignName ?? s.utmCampaign,
       reason, reasonKey, matchedLeadId: lead?.id ?? null, matchedBy: by,
+      checks: evidence(s, prior), action: REASON_ACTION[reasonKey],
     });
   }
 
@@ -159,7 +209,7 @@ export function buildPmWeekReport(input: {
     platform: a.platform, adId: a.adId, adName: a.adName, adsetName: a.adsetName, campaignId: a.campaignId, campaignName: a.campaignName, studio: studioFromCampaign(a.campaignName),
     spend: 0, impressions: 0, clicks: 0, ctr: 0, cpc: 0, platformLeads: 0, platformConversions: 0, cplPlatform: null,
     submissions: 0, momenceLeads: 0, trials: 0, converted: 0, sales: 0, costPerMomenceLead: null, costPerConversion: null, trialRate: 0, conversionRate: 0, roas: null,
-    missing: 0, reasons: {}, momenceIds: [],
+    missing: 0, reasons: {}, momenceIds: [], stages: {}, clickToSubmit: 0, platformToMomence: 0, insights: [],
   });
   const keyOf = (a: PlatformAdRow) => `${a.platform}|${a.adId}`;
   for (const a of platformAds) {
@@ -217,6 +267,7 @@ export function buildPmWeekReport(input: {
     if (l.tried) p.trials += w;
     if (l.converted) p.converted += w;
     p.sales += (l.ltv ?? 0) * w;
+    if (l.stageGroup) p.stages[l.stageGroup] = (p.stages[l.stageGroup] ?? 0) + w;
   };
   for (const l of weekLeads) {
     const exact = resolveAd(l);
@@ -266,6 +317,7 @@ export function buildPmWeekReport(input: {
     p.costPerConversion = p.converted ? p.spend / p.converted : null;
     p.trialRate = pct(p.trials, p.momenceLeads); p.conversionRate = pct(p.converted, p.momenceLeads);
     p.roas = p.spend ? p.sales / p.spend : null;
+    p.clickToSubmit = pct(p.submissions, p.clicks); p.platformToMomence = pct(p.momenceLeads, p.platformLeads);
     return p;
   };
   const ads = [...perf.values()].map(finish).sort((a, b) => b.spend - a.spend || b.momenceLeads - a.momenceLeads);
@@ -274,15 +326,17 @@ export function buildPmWeekReport(input: {
   const camp = new Map<string, AdPerf>();
   for (const a of ads) {
     const k = `${a.platform}|${a.campaignId || a.campaignName}`;
-    const c = camp.get(k) ?? { ...blank({ platform: a.platform, adId: "", adName: "", adsetName: "", campaignId: a.campaignId, campaignName: a.campaignName, spend: 0, impressions: 0, clicks: 0, reach: null, platformLeads: 0, platformConversions: 0 }), reasons: {} };
+    const c = camp.get(k) ?? { ...blank({ platform: a.platform, adId: "", adName: "", adsetName: "", campaignId: a.campaignId, campaignName: a.campaignName, spend: 0, impressions: 0, clicks: 0, reach: null, platformLeads: 0, platformConversions: 0 }), reasons: {}, stages: {} };
     for (const f of ["spend", "impressions", "clicks", "platformLeads", "platformConversions", "submissions", "momenceLeads", "trials", "converted", "sales", "missing"] as const) c[f] += a[f];
     for (const [r, n] of Object.entries(a.reasons)) c.reasons[r] = (c.reasons[r] ?? 0) + n;
+    for (const [r, n] of Object.entries(a.stages)) c.stages[r] = (c.stages[r] ?? 0) + n;
     c.momenceIds.push(...a.momenceIds);
     if (a.modelled) c.modelled = true;
     camp.set(k, c);
   }
   for (const c of camp.values()) c.momenceIds = [...new Set(c.momenceIds)];
   const campaigns = [...camp.values()].map(finish).sort((a, b) => b.spend - a.spend);
+  annotate(ads); annotate(campaigns);
 
   // Locations: Momence stage table + backend + platform (platform split by campaign-name studio).
   const summary = studioStageSummary(weekLeads);
@@ -323,7 +377,48 @@ export function buildPmWeekReport(input: {
     notCounted: missing.length, momenceLeads: weekLeads.length, momenceOnly: momenceOnlyIds.length, momenceOnlyIds, momenceOnlyByStudio,
     uniquePeople: new Set(subs.map((s) => s.phone10 || s.email || s.momenceId || s.rowId)).size,
   };
-  return { channelIds, reconciliation, locations, total, missing, reasonCounts, ads, campaigns, unmatchedMomence: unmatchedMomence.sort((a, b) => b.leads - a.leads), weekLeadCount: weekLeads.length };
+  const platAds = (pl: string) => ads.filter((a) => pl === "All" || a.platform === pl);
+  const chan = (pl: string) => [...momenceByStudioPlatform.entries()].filter(([k]) => pl === "All" ? !k.endsWith("|Other") : k.endsWith(`|${pl}`)).reduce((n, [, v]) => n + v, 0);
+  const funnel: FunnelRow[] = (["Meta", "Google", "Other", "All"] as const).map((pl) => {
+    const rows = pl === "All" ? [...fun.values()] : fun.has(pl) ? [fun.get(pl)!] : [];
+    const reasons: Record<string, number> = {};
+    for (const r of rows) for (const [k, n] of Object.entries(r.reasons)) reasons[k] = (reasons[k] ?? 0) + n;
+    const people = new Set<string>(); for (const r of rows) for (const x of r.people) people.add(x);
+    return {
+      platform: pl, platformLeads: pl === "Other" ? 0 : platAds(pl).reduce((n, a) => n + a.platformLeads, 0), spend: pl === "Other" ? 0 : platAds(pl).reduce((n, a) => n + a.spend, 0),
+      submissions: rows.reduce((n, r) => n + r.subs, 0), unique: people.size, inMomence: rows.reduce((n, r) => n + r.inM, 0), notInMomence: rows.reduce((n, r) => n + r.out, 0),
+      momenceChannel: pl === "Other" ? weekLeads.length - chan("All") : pl === "All" ? weekLeads.length : chan(pl), reasons,
+    };
+  });
+  return { funnel, channelIds, reconciliation, locations, total, missing, reasonCounts, ads, campaigns, unmatchedMomence: unmatchedMomence.sort((a, b) => b.leads - a.leads), weekLeadCount: weekLeads.length };
+}
+
+/** Per-row observations against the set's own benchmarks (medians / quartiles). */
+function annotate(rows: AdPerf[]) {
+  const med = (xs: number[]) => { const v = [...xs].sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : 0; };
+  const ctrMed = med(rows.filter((r) => r.impressions >= 1000).map((r) => r.ctr));
+  const cpls = rows.filter((r) => r.momenceLeads > 0 && r.spend > 0).map((r) => r.spend / r.momenceLeads).sort((a, b) => a - b);
+  const q1 = cpls[Math.floor(cpls.length * 0.25)] ?? 0, cplMed = med(cpls);
+  const rs = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
+  for (const r of rows) {
+    const out: AdInsight[] = [];
+    if (r.spend >= 500 && r.momenceLeads === 0) out.push({ tone: "bad", text: `Spent ${rs(r.spend)} with no Momence lead${r.platformLeads ? ` (platform reports ${r.platformLeads})` : ""}. Pause or refresh the creative.` });
+    if (r.costPerMomenceLead != null && cpls.length >= 4 && r.costPerMomenceLead <= q1) out.push({ tone: "good", text: `Cost per Momence lead ${rs(r.costPerMomenceLead)} — best quarter (median ${rs(cplMed)}). Candidate for more budget.` });
+    else if (r.costPerMomenceLead != null && cplMed && r.costPerMomenceLead >= 2 * cplMed) out.push({ tone: "bad", text: `Cost per Momence lead ${rs(r.costPerMomenceLead)} is ${(r.costPerMomenceLead / cplMed).toFixed(1)}× the median.` });
+    if (r.impressions >= 1000 && ctrMed) {
+      if (r.ctr >= 1.5 * ctrMed) out.push({ tone: "good", text: `CTR ${r.ctr.toFixed(2)}% vs ${ctrMed.toFixed(2)}% median — the creative is getting attention.` });
+      else if (r.ctr <= 0.5 * ctrMed) out.push({ tone: "warn", text: `CTR ${r.ctr.toFixed(2)}% is under half the ${ctrMed.toFixed(2)}% median — creative may be fatigued or poorly targeted.` });
+    }
+    if (r.platformLeads >= 3 && r.momenceLeads / r.platformLeads < 0.5) out.push({ tone: "warn", text: `Only ${r.momenceLeads} of ${r.platformLeads} platform leads reached Momence — check for duplicate or view-through conversions.` });
+    if (r.momenceLeads >= 3 && r.trials === 0) out.push({ tone: "warn", text: `${r.momenceLeads} leads, no trial yet — follow-up is not converting to trials.` });
+    else if (r.momenceLeads >= 3 && r.trialRate >= 40) out.push({ tone: "good", text: `${r.trialRate.toFixed(0)}% of leads took a trial.` });
+    if (r.converted > 0) out.push({ tone: "good", text: `${r.converted} converted${r.costPerConversion != null ? ` at ${rs(r.costPerConversion)} each` : ""}${r.roas ? `, ROAS ${r.roas.toFixed(2)}×` : ""}.` });
+    const unr = (r.stages["Unresponsive"] ?? 0) + (r.stages["Lost / Not Interested"] ?? 0);
+    if (r.momenceLeads >= 4 && unr / r.momenceLeads >= 0.4) out.push({ tone: "warn", text: `${unr} of ${r.momenceLeads} leads are lost or unresponsive — lead quality or follow-up speed.` });
+    if (r.missing) out.push({ tone: "info", text: `${r.missing} submission${r.missing > 1 ? "s" : ""} not counted in Momence (${Object.entries(r.reasons).map(([k, n]) => `${n} ${REASON_SHORT[k] ?? k}`).join(", ")}).` });
+    if (r.modelled) out.push({ tone: "info", text: "Momence outcomes are modelled (≈): Meta passes no per-person ad ID, so leads are assigned by daily lead share." });
+    r.insights = out;
+  }
 }
 
 export type PmWeekReport = ReturnType<typeof buildPmWeekReport>;

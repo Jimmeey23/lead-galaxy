@@ -5,11 +5,11 @@ import { fetchCreatives, type Creative } from "@/lib/ads/creatives";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-/** GET /api/pmweek/export?offset=0&format=html|csv&table=ads|campaigns|locations|missing */
+/** GET /api/pmweek/export?offset=0&format=html|csv&table=ads|campaigns|locations|missing|funnel */
 export async function GET(req: Request) {
   const q = new URL(req.url).searchParams;
   const format = q.get("format") === "csv" ? "csv" : "html";
-  const table = ["ads", "campaigns", "locations", "missing"].includes(q.get("table") ?? "") ? q.get("table")! : "ads";
+  const table = ["ads", "campaigns", "locations", "missing", "funnel"].includes(q.get("table") ?? "") ? q.get("table")! : "ads";
   try {
     const d = await loadPmWeek(q.get("offset"));
     const metaIds = [...new Set(d.ads.filter((a) => a.platform === "Meta" && a.adId).map((a) => a.adId))];

@@ -9,6 +9,7 @@ const REASON_LABEL: Record<string, string> = {
   otherSource: "Different source in Momence", notWebsiteScope: "Excluded from scope", syncError: "Sync error", incomplete: "Incomplete submission", notFound: "Never reached Momence",
 };
 
+const STAGE_COL: Record<string, string> = { "New / Contacted": "#94a3b8", "Trial Scheduled": "#60a5fa", "Trial Completed": "#6366f1", "Membership Sold": "#16a34a", "Lost / Not Interested": "#ef4444", "Unresponsive": "#f59e0b" };
 const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const cnt = (v: number) => (Math.abs(v - Math.round(v)) < 0.05 ? num(v) : num(v, 1));
 const safeUrl = (u: string | null | undefined) => (u && /^https:\/\//i.test(u) ? u : "");
@@ -119,13 +120,21 @@ tfoot td{font-weight:700;background:var(--soft);border-top:2px solid var(--ink);
 .badge{display:inline-block;border-radius:999px;padding:1px 8px;font-size:10.5px;font-weight:600;margin:4px 4px 0 0}.b-good{background:var(--posb);color:var(--pos)}.b-bad{background:var(--negb);color:var(--neg)}.b-meta{background:#e7f0fe;color:var(--meta)}.b-goog{background:#fdeceb;color:var(--goog)}.b-mut{background:var(--soft);color:var(--mut)}
 .card .t{font-weight:650;font-size:13px}.card .meta{color:var(--mut);font-size:10.5px;margin-top:2px;word-break:break-word}
 .card .hl{margin-top:6px;font-weight:600;font-size:12px}.card .pt{color:var(--mut);font-size:11.5px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.card .grid{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);background:var(--soft)}
+.card .grid{display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:auto;border-top:1px solid var(--line);background:var(--soft)}
 .card .grid div{padding:8px 10px;border-right:1px solid var(--line)}.card .grid div:last-child{border-right:0}.card .grid span{display:block;font-size:10px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}.card .grid b{font-size:13.5px;font-variant-numeric:tabular-nums}
 .card .foot{display:flex;justify-content:space-between;padding:7px 12px;font-size:11px;color:var(--mut)}a{color:var(--acc)}
 .reason{display:inline-block;border-radius:999px;padding:1px 8px;font-size:10.5px;font-weight:600;background:var(--warnb);color:var(--warn)}
 ul.m{margin:0;padding-left:18px;color:#3b3d45}ul.m li{margin:4px 0}
+.fun{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.fc{border:1px solid var(--line);border-radius:12px;padding:12px 14px;border-top:4px solid var(--acc)}.fc.all{background:var(--soft)}
+.fc h4{margin:0 0 6px;font-size:13px;display:flex;justify-content:space-between}.fc h4 small{color:var(--mut);font-weight:500}
+.st{padding:5px 0}.st .lr{display:flex;justify-content:space-between;font-size:11.5px;color:var(--mut)}.st .lr b{color:var(--ink);font-size:15px;font-variant-numeric:tabular-nums}.st .tr{height:6px;border-radius:3px;background:var(--soft);margin-top:3px}.st .tr i{display:block;height:100%;border-radius:3px}.st .nt{font-size:10.5px;color:var(--mut)}
+.rp{display:inline-block;border-radius:999px;border:1px solid var(--line);padding:0 7px;font-size:10.5px;margin:3px 3px 0 0}
+.sbar{display:flex;height:7px;border-radius:4px;overflow:hidden;background:var(--soft);margin:8px 12px 2px}.sbar i{display:block;height:100%}.sleg{font-size:10px;color:var(--mut);padding:0 12px 6px}
+.ail{list-style:none;margin:0;padding:6px 12px 10px}.ail li{border-radius:6px;padding:4px 8px;margin-top:4px;font-size:11px}.ail li b{font-size:9.5px;text-transform:uppercase;margin-right:5px}
+.t-good{background:var(--posb);color:var(--pos)}.t-warn{background:var(--warnb);color:var(--warn)}.t-bad{background:var(--negb);color:var(--neg)}.t-info{background:var(--acc2);color:#3730a3}
+.ev{margin:4px 0 0;padding-left:16px;color:var(--mut);font-size:10.5px;white-space:normal}.act{color:var(--acc);font-size:10.5px;margin-top:3px;display:block}
 .footer{text-align:center;color:var(--mut);font-size:11px;margin-top:24px}
-@media print{body{background:#fff;font-size:10.5px}.btn{display:none}.hero{padding:22px 0 50px}section{box-shadow:none;border:1px solid var(--line);break-inside:auto}
+@media print{.fun{grid-template-columns:repeat(4,1fr)}body{background:#fff;font-size:10.5px}.btn{display:none}.hero{padding:22px 0 50px}section{box-shadow:none;border:1px solid var(--line);break-inside:auto}
  h2,h3{break-after:avoid}tr,.card,.in,.rc,.kpi{break-inside:avoid}table{font-size:9px}th,td{padding:4px 6px}.wrap{overflow:visible}@page{size:A4 landscape;margin:9mm}}
 `;
 
@@ -194,7 +203,10 @@ export function exportHtml(d: PmWeekData, creatives: Record<string, Creative>): 
       <div class="meta">${esc(a.campaignName)}${a.adsetName ? ` · ${esc(a.adsetName)}` : ""}</div><div>${badges}</div>
       ${c?.headline ? `<div class="hl">${esc(c.headline)}</div>` : ""}${c?.primaryText ? `<div class="pt">${esc(c.primaryText)}</div>` : ""}</div></div>
       <div class="grid"><div><span>Spend</span><b>${inr(a.spend)}</b></div><div><span>CTR</span><b>${pctStr(a.ctr)}</b></div><div><span>Platform leads</span><b>${num(a.platformLeads)}</b></div><div><span>CPL platform</span><b>${inr(a.cplPlatform)}</b></div>
-      <div><span>Momence leads</span><b>${num(a.momenceLeads)}</b></div><div><span>Cost / lead</span><b>${inr(a.costPerMomenceLead)}</b></div><div><span>Trials</span><b>${num(a.trials)}</b></div><div><span>Converted</span><b>${num(a.converted)}</b></div></div>
+      <div><span>Impr.</span><b>${num(a.impressions)}</b></div><div><span>Clicks · CPC</span><b>${num(a.clicks)}</b> <small style="color:var(--mut)">${inr(a.cpc)}</small></div><div><span>Submissions</span><b>${num(a.submissions)}</b></div><div><span>All conv.</span><b>${num(a.platformConversions)}</b></div>
+      <div><span>Momence leads</span><b>${num(a.momenceLeads)}${a.modelled ? " ≈" : ""}</b></div><div><span>Cost / lead</span><b>${inr(a.costPerMomenceLead)}</b></div><div><span>Trials done</span><b>${num(a.trials)}</b> <small style="color:var(--mut)">${pctStr(a.trialRate)}</small></div><div><span>Converted</span><b>${num(a.converted)}</b> <small style="color:var(--mut)">${inr(a.costPerConversion)}</small></div></div>
+      ${a.momenceLeads ? `<div class="sbar">${STAGES.map((s) => (a.stages?.[s] ? `<i title="${esc(s)}: ${a.stages[s]}" style="width:${((a.stages[s] / a.momenceLeads) * 100).toFixed(1)}%;background:${STAGE_COL[s]}"></i>` : "")).join("")}</div><div class="sleg">${STAGES.filter((s) => a.stages?.[s]).map((s) => `<span style="color:${STAGE_COL[s]}">●</span> ${esc(s)} ${num(a.stages[s])}`).join(" &nbsp;")}${a.sales ? ` &nbsp;· Sales ${inr(a.sales)} · ROAS ${roas(a.roas)}` : ""}</div>` : ""}
+      ${(a.insights ?? []).length ? `<ul class="ail">${a.insights.map((x) => `<li class="t-${x.tone}"><b>${{ good: "Win", warn: "Watch", bad: "Act", info: "Note" }[x.tone]}</b>${esc(x.text)}</li>`).join("")}</ul>` : ""}
       <div class="foot"><span>${c?.cta ? `CTA: ${esc(c.cta.replace(/_/g, " ").toLowerCase())}` : `ID ${esc(a.adId)}`}</span>${link ? `<a href="${esc(link)}">Open ad ↗</a>` : ""}</div></div>`;
   };
 
@@ -203,6 +215,18 @@ export function exportHtml(d: PmWeekData, creatives: Record<string, Creative>): 
   const COLORS = ["#4f46e5", "#f59e0b", "#ef4444", "#10b981", "#6b7280", "#8b5cf6"];
   const stack = (parts: [string, number, string][], total: number) => `<div class="stack">${parts.map(([l, n, col]) => `<i title="${esc(l)}: ${n}" style="width:${total ? ((n / total) * 100).toFixed(1) : 0}%;background:${col}"></i>`).join("")}</div>
     <div style="font-size:11px;color:var(--mut);margin-top:6px">${parts.map(([l, n, col]) => `<span style="color:${col}">■</span> ${esc(l)} ${num(n)}`).join(" &nbsp; ")}</div>`;
+  const PC: Record<string, string> = { Meta: "#1877f2", Google: "#ea4335", Other: "#6b7280", All: "#4f46e5" };
+  const fRows = (d.funnel ?? []).filter((f) => f.platform === "All" || f.submissions || f.platformLeads || f.momenceChannel);
+  const fMax = Math.max(1, ...fRows.map((f) => Math.max(f.platformLeads, f.submissions, f.momenceChannel)));
+  const fStep = (l: string, v: number, col: string, note = "") => `<div class="st"><div class="lr"><span>${esc(l)}</span><b>${num(v)}</b></div><div class="tr"><i style="width:${Math.min(100, (v / fMax) * 100).toFixed(1)}%;background:${col}"></i></div>${note ? `<div class="nt">${note}</div>` : ""}</div>`;
+  const funnelCards = fRows.map((f) => { const c = PC[f.platform]; const dup = f.submissions - f.unique; return `<div class="fc${f.platform === "All" ? " all" : ""}" style="border-top-color:${c}"><h4>${f.platform === "All" ? "Combined" : f.platform === "Other" ? "Other / organic" : esc(f.platform)}${f.spend ? `<small>${inr(f.spend)} spend</small>` : ""}</h4>
+    ${f.platform !== "Other" ? fStep("Platform-reported leads", f.platformLeads, c + "66", f.spend && f.platformLeads ? `${inr(f.spend / f.platformLeads)} each · not de-duplicated` : "not de-duplicated") : ""}
+    ${fStep("Website submissions", f.submissions, c + "99")}
+    ${fStep("Unique people (de-duplicated)", f.unique, c + "cc", dup > 0 ? `${num(dup)} repeat submission${dup > 1 ? "s" : ""} removed` : "")}
+    ${fStep("New Momence leads this week", f.inMomence, c, f.unique ? `${pctStr((f.inMomence / f.unique) * 100)} of unique people` : "")}
+    ${fStep("Not counted in Momence", f.notInMomence, "#f59e0b")}
+    <div>${Object.entries(f.reasons).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<span class="rp">${esc(REASON_LABEL[k] ?? k)} <b>${num(n)}</b></span>`).join("")}</div>
+    <div class="nt" style="margin-top:8px;border-top:1px solid var(--line);padding-top:6px;font-size:11.5px;color:var(--mut)">Momence leads on this channel: <b style="color:var(--ink)">${num(f.momenceChannel)}</b></div></div>`; }).join("");
   let sec = 0;
   const head = (title: string, desc = "") => `<h2><span class="no">${String(++sec).padStart(2, "0")}</span>${title}</h2>${desc ? `<div class="desc">${desc}</div>` : ""}`;
 
@@ -222,6 +246,7 @@ ${kpi("Ad → Momence leads", num(t.adLeads), `${inr(t.cpl)} each`)}${kpi("Cost 
 ${kpi("Sales · ROAS", inr(t.sales), `ROAS ${roas(t.roas)}`)}${kpi("CTR · CPC", pctStr(t.ctr), `${inr(t.cpc)} CPC · ${num(t.clicks)} clicks`)}
 </div>
 
+${fRows.length ? `<section>${head("Lead funnel: ads → website → Momence", "Platform leads are Meta/Google pixel or conversion events (not de-duplicated, include view-through). Submissions split by click ID (fbclid → Meta, gclid → Google), else UTMs; de-duplicated by phone / email / Momence ID. Every submission not counted is listed with evidence in the last section.")}<div class="fun">${funnelCards}</div></section>` : ""}
 <section>${head("Key insights", "Generated from this week's numbers. Red = act now, amber = watch, green = what's working.")}
 <div class="ins">${ins.map((i) => { const k = tone(i); return `<div class="in ${k}"><b>${toneLabel[k]}</b>${esc(i)}</div>`; }).join("")}</div></section>
 
@@ -247,9 +272,9 @@ ${d.sources.backend.configured ? `<section>${head("Reconciliation", "How website
 <div class="wrap"><table><thead>${perfHead("Ad")}</thead><tbody>${d.ads.map((a) => `<tr><td>${esc(a.adName)}<span class="s">${esc(a.campaignName)} · ${esc(a.adsetName)}</span></td>${perfCells(a, !!a.modelled)}</tr>`).join("")}</tbody><tfoot>${totalRow}</tfoot></table></div>
 ${d.unmatchedMomence.length ? `<div class="desc" style="margin-top:10px">Channel leads at locations with no campaign data that week: ${d.unmatchedMomence.map((u) => `${esc(u.platform)} · ${esc(u.key)} (${num(u.leads)})`).join(" · ")}</div>` : ""}</section>
 
-${d.sources.backend.configured ? `<section>${head(`Submitted on the website but not counted in Momence · ${num(d.missing.length)}`, "Each submission is matched by Momence ID / member ID, then phone, then email. Phones masked to the last 4 digits.")}
-<div class="wrap"><table><thead><tr><th>Person</th><th style="text-align:left">Submitted</th><th style="text-align:left">Location</th><th style="text-align:left">Platform / campaign</th><th style="text-align:left">Why</th><th style="text-align:left">Momence match</th></tr></thead><tbody>
-${d.missing.map((m) => `<tr><td>${esc(m.name || "—")}<span class="s">${esc([maskPhone(m.phone), m.email].filter(Boolean).join(" · "))}</span></td><td style="text-align:left">${esc(m.date)}</td><td style="text-align:left;white-space:normal">${esc(m.location)}</td><td style="text-align:left;white-space:normal">${esc(m.platform)}<span class="s">${esc(m.campaign || "—")}</span></td><td style="text-align:left;white-space:normal;min-width:280px"><span class="reason">${esc(REASON_LABEL[m.reasonKey] ?? m.reasonKey)}</span><span class="s">${esc(m.reason)}</span></td><td style="text-align:left">${m.matchedLeadId ? `#${esc(m.matchedLeadId)}<span class="s">by ${esc(m.matchedBy)}</span>` : "—"}</td></tr>`).join("")}
+${d.sources.backend.configured ? `<section>${head(`Not counted in Momence · ${num(d.missing.length)} submissions`, `Each website submission is matched by Momence ID / member ID, then phone, then email. For every one not counted as a new lead this week: the reason, what to do, and each lookup that was run. ${Object.entries(d.reasonCounts).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${esc(REASON_LABEL[k] ?? k)}: ${num(n)}`).join(" · ")}. Phones masked to the last 4 digits.`)}
+<div class="wrap"><table><thead><tr><th>Person</th><th style="text-align:left">Submitted</th><th style="text-align:left">Location</th><th style="text-align:left">Platform / campaign</th><th style="text-align:left">Why · what to do</th><th style="text-align:left">Evidence checked</th><th style="text-align:left">Momence match</th></tr></thead><tbody>
+${d.missing.map((m) => `<tr><td>${esc(m.name || "—")}<span class="s">${esc([maskPhone(m.phone), m.email].filter(Boolean).join(" · "))}</span></td><td style="text-align:left">${esc(m.date)}</td><td style="text-align:left;white-space:normal">${esc(m.location)}</td><td style="text-align:left;white-space:normal">${esc(m.platform)}<span class="s">${esc(m.campaign || "—")}</span></td><td style="text-align:left;white-space:normal;min-width:280px"><span class="reason">${esc(REASON_LABEL[m.reasonKey] ?? m.reasonKey)}</span><span class="s" style="white-space:normal">${esc(m.reason)}</span>${m.action ? `<span class="act">→ ${esc(m.action)}</span>` : ""}</td><td style="text-align:left;min-width:300px;white-space:normal"><ul class="ev">${(m.checks ?? []).map((c) => `<li>${esc(c)}</li>`).join("")}</ul></td><td style="text-align:left">${m.matchedLeadId ? `#${esc(m.matchedLeadId)}<span class="s">by ${esc(m.matchedBy)}</span>` : "—"}</td></tr>`).join("")}
 </tbody></table></div></section>` : ""}
 
 <section>${head("Method & definitions")}
@@ -277,14 +302,18 @@ export function exportCsv(d: PmWeekData, table: string, creatives: Record<string
     return csv([["Location", "Leads", ...STAGES, "Trials", "Converted", "Conversion %", "Meta in Momence", "Meta platform leads", "Meta spend", "Google in Momence", "Google platform conv.", "Google spend", "Submissions", "Matched", "Momence only", "Not in Momence"],
       ...[...d.locations, { ...d.total, studio: "Total" }].map((l) => [l.studio, l.leads, ...STAGES.map((s) => l.stages[s] ?? 0), l.trials, l.converted, r2(l.conversionRate), l.momenceMeta, r2(l.metaLeads), r2(l.metaSpend), l.momenceGoogle, r2(l.googleLeads), r2(l.googleSpend), l.submissions, l.matched, l.momenceOnly, l.missing])]);
   }
+  if (table === "funnel") {
+    return csv([["Platform", "Spend", "Platform-reported leads", "Website submissions", "Unique people", "New Momence leads", "Not counted in Momence", ...Object.keys(REASON_LABEL).map((k) => REASON_LABEL[k]), "Momence leads on channel"],
+      ...(d.funnel ?? []).map((f) => [f.platform, r2(f.spend), f.platformLeads, f.submissions, f.unique, f.inMomence, f.notInMomence, ...Object.keys(REASON_LABEL).map((k) => f.reasons[k] ?? 0), f.momenceChannel])]);
+  }
   if (table === "missing") {
-    return csv([["Submitted", "Name", "Phone (last 4)", "Email", "Location", "Platform", "Campaign", "Ad ID", "Reason", "Detail", "Momence lead", "Matched by"],
-      ...d.missing.map((m) => [m.date, m.name, m.phone.slice(-4), m.email, m.location, m.platform, m.campaign, m.adId ?? "", REASON_LABEL[m.reasonKey] ?? m.reasonKey, m.reason, m.matchedLeadId ?? "", m.matchedBy ?? ""])]);
+    return csv([["Submitted", "Name", "Phone (last 4)", "Email", "Location", "Platform", "Campaign", "Ad ID", "Reason", "Detail", "What to do", "Evidence checked", "Momence lead", "Matched by"],
+      ...d.missing.map((m) => [m.date, m.name, m.phone.slice(-4), m.email, m.location, m.platform, m.campaign, m.adId ?? "", REASON_LABEL[m.reasonKey] ?? m.reasonKey, m.reason, m.action ?? "", (m.checks ?? []).join(" | "), m.matchedLeadId ?? "", m.matchedBy ?? ""])]);
   }
   const rows = table === "campaigns" ? d.campaigns : d.ads;
-  return csv([["Platform", "Campaign", "Ad set", "Ad", "Ad ID", "Location", "Format", "Headline", "Primary text", "CTA", "Spend", "Impressions", "Clicks", "CTR %", "CPC", "Platform leads", "CPL (platform)", "Submissions", "Momence leads", "Cost / Momence lead", "Trials", "Trial %", "Converted", "Conversion %", "Cost / conversion", "Sales", "ROAS", "Not in Momence", "Modelled", "Thumbnail URL"],
+  return csv([["Platform", "Campaign", "Ad set", "Ad", "Ad ID", "Location", "Format", "Headline", "Primary text", "CTA", "Spend", "Impressions", "Clicks", "CTR %", "CPC", "Platform leads", "CPL (platform)", "Submissions", "Momence leads", "Cost / Momence lead", "Trials", "Trial %", "Converted", "Conversion %", "Cost / conversion", "Sales", "ROAS", "Not in Momence", "Modelled", ...STAGES, "Clicks → submission %", "Platform → Momence %", "Insights", "Thumbnail URL"],
     ...rows.map((a) => {
       const c = creatives[a.adId];
-      return [a.platform, a.campaignName, a.adsetName, a.adName, a.adId, a.studio, c?.format ?? "", c?.headline ?? "", c?.primaryText ?? "", c?.cta ?? "", r2(a.spend), a.impressions, a.clicks, r2(a.ctr), r2(a.cpc), r2(a.platformLeads), r2(a.cplPlatform), r2(a.submissions), r2(a.momenceLeads), r2(a.costPerMomenceLead), r2(a.trials), r2(a.trialRate), r2(a.converted), r2(a.conversionRate), r2(a.costPerConversion), r2(a.sales), r2(a.roas), r2(a.missing), a.modelled ? "yes" : "", c?.thumbnail ?? ""];
+      return [a.platform, a.campaignName, a.adsetName, a.adName, a.adId, a.studio, c?.format ?? "", c?.headline ?? "", c?.primaryText ?? "", c?.cta ?? "", r2(a.spend), a.impressions, a.clicks, r2(a.ctr), r2(a.cpc), r2(a.platformLeads), r2(a.cplPlatform), r2(a.submissions), r2(a.momenceLeads), r2(a.costPerMomenceLead), r2(a.trials), r2(a.trialRate), r2(a.converted), r2(a.conversionRate), r2(a.costPerConversion), r2(a.sales), r2(a.roas), r2(a.missing), a.modelled ? "yes" : "", ...STAGES.map((s) => a.stages?.[s] ?? 0), r2(a.clickToSubmit), r2(a.platformToMomence), (a.insights ?? []).map((x) => x.text).join(" | "), c?.thumbnail ?? ""];
     })]);
 }
