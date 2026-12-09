@@ -1,6 +1,8 @@
-/** Meta Marketing API: ad-level insights for a date window. Requires META_ACCESS_TOKEN (ads_read) + META_AD_ACCOUNT_IDS. */
+/** Meta Marketing API: ad-level DAILY insights for a date window (one row per ad per day). Requires META_ACCESS_TOKEN (ads_read) + META_AD_ACCOUNT_IDS. */
 export type PlatformAdRow = {
   platform: "Meta" | "Google";
+  /** Day (yyyy-mm-dd) when rows are daily; null for whole-range rows. */
+  date?: string | null;
   adId: string; adName: string; adsetName: string; campaignId: string; campaignName: string;
   spend: number; impressions: number; clicks: number; reach: number | null;
   /** Platform-reported leads (pixel / lead form / conversion action). */
@@ -14,7 +16,7 @@ const GRAPH = "https://graph.facebook.com/v21.0";
 const LEAD_ACTIONS = ["lead", "offsite_conversion.fb_pixel_lead", "onsite_conversion.lead_grouped", "leadgen_grouped"];
 const CONV_ACTIONS = ["offsite_conversion.fb_pixel_complete_registration", "offsite_conversion.fb_pixel_purchase", "purchase", "complete_registration"];
 type Action = { action_type: string; value: string };
-type Insight = { ad_id: string; ad_name: string; adset_name: string; campaign_id: string; campaign_name: string; spend?: string; impressions?: string; clicks?: string; reach?: string; actions?: Action[] };
+type Insight = { date_start?: string; ad_id: string; ad_name: string; adset_name: string; campaign_id: string; campaign_name: string; spend?: string; impressions?: string; clicks?: string; reach?: string; actions?: Action[] };
 
 const g = globalThis as unknown as { __metaIns?: Map<string, { at: number; v: PlatformResult }> };
 const memo = (g.__metaIns ??= new Map());
@@ -33,7 +35,7 @@ export async function metaAdInsights(from: string, to: string): Promise<Platform
   const errors: string[] = [];
   for (const acct of accounts) {
     let url: string | null = `${GRAPH}/${acct}/insights?${new URLSearchParams({
-      level: "ad", time_range: JSON.stringify({ since: from, until: to }), limit: "500",
+      level: "ad", time_increment: "1", time_range: JSON.stringify({ since: from, until: to }), limit: "500",
       fields: "ad_id,ad_name,adset_name,campaign_id,campaign_name,spend,impressions,clicks,reach,actions",
       access_token: token,
     })}`;
@@ -43,7 +45,7 @@ export async function metaAdInsights(from: string, to: string): Promise<Platform
         const j = (await res.json()) as { data?: Insight[]; paging?: { next?: string }; error?: { message: string } };
         if (!res.ok || j.error) throw new Error(`Meta ${acct}: ${j.error?.message ?? res.status}`);
         for (const r of j.data ?? []) rows.push({
-          platform: "Meta", adId: r.ad_id, adName: r.ad_name, adsetName: r.adset_name, campaignId: r.campaign_id, campaignName: r.campaign_name,
+          platform: "Meta", date: r.date_start ?? null, adId: r.ad_id, adName: r.ad_name, adsetName: r.adset_name, campaignId: r.campaign_id, campaignName: r.campaign_name,
           spend: Number(r.spend) || 0, impressions: Number(r.impressions) || 0, clicks: Number(r.clicks) || 0, reach: r.reach ? Number(r.reach) : null,
           platformLeads: pick(r.actions, LEAD_ACTIONS), platformConversions: pick(r.actions, CONV_ACTIONS),
         });

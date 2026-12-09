@@ -23,6 +23,8 @@ export type AdPerf = {
   submissions: number; momenceLeads: number; trials: number; converted: number; sales: number;
   costPerMomenceLead: number | null; costPerConversion: number | null; trialRate: number; conversionRate: number; roas: number | null;
   missing: number; reasons: Record<string, number>; momenceIds: string[];
+  /** True when Momence outcomes are allocated (fractional) rather than exact per-lead ad IDs. */
+  modelled?: boolean;
 };
 
 export type LocationRow = StudioStageRow & {
@@ -104,6 +106,8 @@ export function buildPmWeekReport(input: {
   // Walk submissions in time order so the first of a duplicate pair "owns" the Momence lead.
   const subs = [...input.submissions].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const firstByPerson = new Map<string, Submission>();
+  const fbclidLeads = new Set<string>();
+  const gclidLeads = new Set<string>();
   const missing: MissingRow[] = [];
   const subAd = new Map<string, PlatformAdRow | null>();
   const subStudio = (s: Submission, lead: Lead | null) => studioFromCenter(s.location) ?? lead?.studio ?? "Unattributed";
@@ -113,6 +117,8 @@ export function buildPmWeekReport(input: {
 
   for (const s of subs) {
     const { lead, by } = matchSubmission(s);
+    if (lead && s.fbclid) fbclidLeads.add(lead.id);
+    if (lead && s.gclid) gclidLeads.add(lead.id);
     const { ad } = resolveAd(s);
     subAd.set(s.rowId, ad);
     const studio = subStudio(s, lead);
@@ -157,34 +163,69 @@ export function buildPmWeekReport(input: {
   const unmatchedMomence: { platform: Platform; key: string; leads: number; ids: string[] }[] = [];
   const unmatched = new Map<string, { platform: Platform; key: string; ids: string[] }>();
   const momenceByStudioPlatform = new Map<string, number>();
+
+  /*
+   * Meta attribution without UTMs (website-conversion ads expose no per-person ad ID):
+   *  1. Channel — backend connected: a lead is Meta when its website submission carried an fbclid
+   *     (gclid → Google). Backend not connected: every website lead at a studio with live Meta ads.
+   *  2. Campaign — the studio's campaign(s), from campaign name ↔ Momence studio (city-wide ads for
+   *     "studio unknown" leads).
+   *  3. Ad — split across those ads by each ad's share of Meta-reported pixel leads on the lead's
+   *     creation day (then week share, then spend share). An exact ad ID in UTMs, if present, wins.
+   */
+  const cityOf = (studio: string) => (/bengaluru|kenkere|copper|indiranagar|plash|sadashivnagar/i.test(studio) ? "Bengaluru" : /mumbai|supreme|bandra|kwality|kemps/i.test(studio) ? "Mumbai" : null);
+  const cityOfCampaign = (name: string) => (/^\s*blr|bengaluru|bangalore/i.test(name) ? "Bengaluru" : /^\s*mum|mumbai|bombay/i.test(name) ? "Mumbai" : cityOf(studioFromCampaign(name)));
+  const metaDaily = input.meta;
+  const adWeight = (rows: PlatformAdRow[], studio: string, day: string | null) => {
+    const known = studioFromCampaign("") !== studio && !/studio unknown|Unattributed/.test(studio);
+    const pool = rows.filter((a) => (known ? studioFromCampaign(a.campaignName) === studio : cityOfCampaign(a.campaignName) === cityOf(studio)));
+    const sum = (list: PlatformAdRow[], f: (a: PlatformAdRow) => number) => {
+      const m = new Map<string, { ad: PlatformAdRow; w: number }>();
+      for (const a of list) { const e = m.get(a.adId) ?? { ad: a, w: 0 }; e.w += f(a); m.set(a.adId, e); }
+      return [...m.values()].filter((e) => e.w > 0);
+    };
+    for (const cand of [sum(pool.filter((a) => a.date === day), (a) => a.platformLeads), sum(pool, (a) => a.platformLeads), sum(pool, (a) => a.spend)]) {
+      const total = cand.reduce((n, e) => n + e.w, 0);
+      if (total > 0) return cand.map((e) => ({ ad: e.ad, w: e.w / total }));
+    }
+    return [];
+  };
+  const backendOn = input.submissions.length > 0;
+  const credit = (ad: PlatformAdRow, w: number, l: Lead) => {
+    const k = keyOf(ad);
+    if (!perf.has(k)) perf.set(k, blank(ad));
+    const p = perf.get(k)!;
+    p.momenceLeads += w; p.momenceIds.push(l.id);
+    if (l.tried) p.trials += w;
+    if (l.converted) p.converted += w;
+    p.sales += (l.ltv ?? 0) * w;
+    if (w < 1) p.modelled = true;
+  };
   for (const l of weekLeads) {
-    const { ad, adLevel } = resolveAd(l);
-    const plat = ad?.platform ?? platformOf(l);
+    const exact = resolveAd(l);
+    let plat: Platform;
+    if (exact.ad && exact.adLevel) plat = exact.ad.platform;
+    else if (backendOn) plat = fbclidLeads.has(l.id) ? "Meta" : gclidLeads.has(l.id) ? "Google" : "Other";
+    else plat = adWeight(metaDaily, l.studio, l.createdAt).length ? "Meta" : platformOf(l);
     if (plat !== "Other") bump(momenceByStudioPlatform, `${l.studio}|${plat}`);
-    if (!ad) {
+    if (exact.ad && exact.adLevel) { credit(exact.ad, 1, l); continue; }
+    const shares = plat === "Meta" ? adWeight(metaDaily, l.studio, l.createdAt) : plat === "Google" ? adWeight(input.google, l.studio, l.createdAt) : [];
+    if (!shares.length) {
       if (plat !== "Other") {
-        const k = adKey(l).key;
+        const k = l.studio;
         const u = unmatched.get(`${plat}|${k}`) ?? { platform: plat, key: k, ids: [] };
         u.ids.push(l.id); unmatched.set(`${plat}|${k}`, u);
       }
       continue;
     }
-    // Campaign-only match (no ad ID in UTMs): keep it at campaign level, not on an arbitrary ad.
-    const k = adLevel ? keyOf(ad) : `${ad.platform}|campaign:${ad.campaignId}`;
-    if (!perf.has(k)) perf.set(k, { ...blank(ad), adId: "", adName: "Campaign-level (no ad ID in UTMs)", adsetName: "—" });
-    const p = perf.get(k)!;
-    p.momenceLeads++; p.momenceIds.push(l.id);
-    if (l.tried) p.trials++;
-    if (l.converted) p.converted++;
-    p.sales += l.ltv ?? 0;
+    for (const { ad, w } of shares) credit(ad, w, l);
   }
   for (const u of unmatched.values()) unmatchedMomence.push({ ...u, leads: u.ids.length });
-  for (const s of subs) {
-    const ad = subAd.get(s.rowId);
-    if (!ad) continue;
-    const k = resolveAd(s).adLevel ? keyOf(ad) : `${ad.platform}|campaign:${ad.campaignId}`;
-    if (!perf.has(k)) perf.set(k, { ...blank(ad), adId: "", adName: "Campaign-level (no ad ID in UTMs)", adsetName: "—" });
-    perf.get(k)!.submissions++;
+  for (const sub of subs) {
+    const exact = resolveAd(sub);
+    const studio = subStudio(sub, matchSubmission(sub).lead);
+    const shares = exact.ad && exact.adLevel ? [{ ad: exact.ad, w: 1 }] : sub.fbclid ? adWeight(metaDaily, studio, sub.date) : sub.gclid ? adWeight(input.google, studio, sub.date) : [];
+    for (const { ad, w } of shares) { const k = keyOf(ad); if (!perf.has(k)) perf.set(k, blank(ad)); perf.get(k)!.submissions += w; }
   }
   for (const m of missing) {
     if (!m.adId) continue;
@@ -210,8 +251,10 @@ export function buildPmWeekReport(input: {
     for (const f of ["spend", "impressions", "clicks", "platformLeads", "platformConversions", "submissions", "momenceLeads", "trials", "converted", "sales", "missing"] as const) c[f] += a[f];
     for (const [r, n] of Object.entries(a.reasons)) c.reasons[r] = (c.reasons[r] ?? 0) + n;
     c.momenceIds.push(...a.momenceIds);
+    if (a.modelled) c.modelled = true;
     camp.set(k, c);
   }
+  for (const c of camp.values()) c.momenceIds = [...new Set(c.momenceIds)];
   const campaigns = [...camp.values()].map(finish).sort((a, b) => b.spend - a.spend);
 
   // Locations: Momence stage table + backend + platform (platform split by campaign-name studio).

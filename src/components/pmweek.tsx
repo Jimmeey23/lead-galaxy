@@ -90,16 +90,16 @@ export function PmWeekModule() {
 
       <Card
         title={`Ad performance · ${data.week.label}`}
-        subtitle="Platform delivery (Meta/Google) joined to website submissions and Momence outcomes. Momence leads map by ad ID in UTM content/term, else by campaign. Conversions & sales from Sales data (Member ID, on/after lead date)."
+        subtitle={`Meta delivery joined to Momence outcomes without relying on UTMs: lead channel from the website backend fbclid${data.sources.backend.configured ? "" : " (backend not connected — all website leads at studios with live Meta ads count as Meta)"}, campaign from campaign name ↔ studio, ad by each ad's share of Meta-reported leads on the lead's day. ≈ = modelled (fractional). Conversions & sales from Sales data.`}
         actions={<Select className="w-[150px]" value={adLevel} onChange={(v) => setAdLevel(v as "ad" | "campaign")} options={[{ value: "campaign", label: "By campaign" }, { value: "ad", label: "By ad" }]} />}
         padded={false}
       >
         <AdTable rows={adLevel === "ad" ? data.ads : data.campaigns} level={adLevel} spec={spec} showMissing={showMissing} />
         {data.unmatchedMomence.length > 0 && (
           <p className="text-muted border-t px-4 py-2 text-[11px]">
-            Momence ad-platform leads not matched to any active ad this week:{" "}
+            Meta/Google-channel Momence leads at locations with no live ads that week:{" "}
             {data.unmatchedMomence.slice(0, 8).map((u) => (
-              <DrillCell key={u.platform + u.key} spec={spec(`${u.platform} · ${u.key}`, "leads", null, u.ids)} tip="UTMs carry no ad/campaign ID known to the platform (old ad, renamed campaign or missing utm_content).">{u.platform} “{u.key}” ({u.leads})</DrillCell>
+              <DrillCell key={u.platform + u.key} spec={spec(`${u.platform} · ${u.key}`, "leads", null, u.ids)} tip="No campaign for this location delivered that week, so these leads can't be allocated to an ad.">{u.platform} “{u.key}” ({u.leads})</DrillCell>
             )).reduce<React.ReactNode[]>((a, n, i) => (i ? [...a, " · ", n] : [n]), [])}
           </p>
         )}
@@ -157,6 +157,8 @@ function LocationTable({ data, spec, showMissing }: { data: Resp; spec: (t: stri
   );
 }
 
+const cnt = (v: number | null) => (v == null ? "—" : Number.isInteger(Math.round(v * 10) / 10) ? num(v) : num(v, 1));
+
 const AD_COLS: { key: keyof AdPerf; label: string; fmt: (v: number | null) => string; tip: string; momence?: string }[] = [
   { key: "spend", label: "Spend", fmt: (v) => inr(v), tip: "Platform-reported spend in the week" },
   { key: "impressions", label: "Impr.", fmt: (v) => num(v), tip: "Impressions" },
@@ -165,12 +167,12 @@ const AD_COLS: { key: keyof AdPerf; label: string; fmt: (v: number | null) => st
   { key: "cpc", label: "CPC", fmt: (v) => inr(v), tip: "Spend ÷ clicks" },
   { key: "platformLeads", label: "Platform leads", fmt: (v) => num(v), tip: "Meta: Lead events (pixel/form); Google: conversions" },
   { key: "cplPlatform", label: "CPL (platform)", fmt: (v) => (v == null ? "—" : inr(v)), tip: "Spend ÷ platform leads" },
-  { key: "submissions", label: "Submissions", fmt: (v) => num(v), tip: "Website backend submissions attributed by UTM" },
-  { key: "momenceLeads", label: "Momence leads", fmt: (v) => num(v), tip: "Website leads in Momence this week attributed to this ad/campaign", momence: "leads" },
+  { key: "submissions", label: "Submissions", fmt: cnt, tip: "Website backend submissions: exact ad ID if present, else fbclid submissions allocated by daily Meta lead share" },
+  { key: "momenceLeads", label: "Momence leads", fmt: cnt, tip: "Momence website leads attributed to this ad. Without an ad ID, each Meta lead (fbclid, or all studio leads until the backend is connected) is split across its studio campaign's ads by that day's Meta-reported lead share — fractional values are modelled", momence: "leads" },
   { key: "costPerMomenceLead", label: "Cost / Momence lead", fmt: (v) => (v == null ? "—" : inr(v)), tip: "Spend ÷ Momence leads", momence: "leads" },
-  { key: "trials", label: "Trials", fmt: (v) => num(v), tip: "Momence leads with a check-in after lead date", momence: "trials" },
+  { key: "trials", label: "Trials", fmt: cnt, tip: "Momence leads with a check-in after lead date", momence: "trials" },
   { key: "trialRate", label: "Trial %", fmt: (v) => pctStr(v), tip: "Trials ÷ Momence leads", momence: "trialRate" },
-  { key: "converted", label: "Converted", fmt: (v) => num(v), tip: "Eligible paid sale on/after lead date (Sales truth)", momence: "converted" },
+  { key: "converted", label: "Converted", fmt: cnt, tip: "Eligible paid sale on/after lead date (Sales truth)", momence: "converted" },
   { key: "conversionRate", label: "Conv. %", fmt: (v) => pctStr(v), tip: "Converted ÷ Momence leads", momence: "conversionRate" },
   { key: "costPerConversion", label: "Cost / conv.", fmt: (v) => (v == null ? "—" : inr(v)), tip: "Spend ÷ converted", momence: "converted" },
   { key: "sales", label: "Sales", fmt: (v) => inrCompact(v), tip: "Sales since lead date for these leads", momence: "ltv" },
@@ -203,7 +205,7 @@ function AdTable({ rows, level, spec, showMissing }: { rows: AdPerf[]; level: "a
             {level === "ad" && r.platform === "Meta" && r.adId && <CreativeThumb c={creatives[r.adId]} alt={r.adName} size={44} />}
             <div>
             <DrillCell className="text-left font-medium" spec={spec(name, "leads", null, r.momenceIds)} tip="Click for the Momence leads from this ad/campaign">{name}</DrillCell>
-            <div className="text-faint text-[10.5px]">{r.platform}{level === "ad" ? ` · ${r.campaignName} · ${r.adsetName}` : ""}{r.studio && r.studio !== "Unattributed" ? ` · ${r.studio}` : ""}{level === "ad" && r.adId ? ` · ID ${r.adId}` : ""}{level === "ad" && creatives[r.adId]?.format ? ` · ${creatives[r.adId].format}` : ""}</div>
+            <div className="text-faint text-[10.5px]">{r.platform}{level === "ad" ? ` · ${r.campaignName} · ${r.adsetName}` : ""}{r.studio && r.studio !== "Unattributed" ? ` · ${r.studio}` : ""}{level === "ad" && r.adId ? ` · ID ${r.adId}` : ""}{level === "ad" && creatives[r.adId]?.format ? ` · ${creatives[r.adId].format}` : ""}{r.modelled ? " · ≈ modelled" : ""}</div>
             </div></div>}
         </td>
         {AD_COLS.map((c) => {

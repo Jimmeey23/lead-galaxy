@@ -33,4 +33,20 @@ assert.equal(ad.momenceLeads, 1); assert.equal(ad.converted, 1); assert.equal(ad
 assert.equal(ad.costPerMomenceLead, 3000); assert.equal(ad.roas, 3);
 assert.equal(r.campaigns[0].spend, 3000);
 assert.equal(r.total.leads, 1); assert.equal(r.total.metaLeads, 9); assert.equal(r.total.missing, 7);
+
+// No UTMs: allocate by studio campaign + daily Meta lead share.
+const noUtm = (id, o) => L(id, { utmSource: '', utmMedium: '', utmCampaign: '', utmContent: '', ...o });
+const A = (adId, date, leads) => ({ platform: 'Meta', date, adId, adName: adId, adsetName: 's', campaignId: 'kq', campaignName: 'MUM-Kemps-Corner_Prospecting', spend: 100, impressions: 1, clicks: 1, reach: null, platformLeads: leads, platformConversions: 0 });
+const daily = [A('a1', '2026-12-03', 3), A('a2', '2026-12-03', 1), A('a1', '2026-12-04', 0), A('a2', '2026-12-04', 2)];
+const r2 = buildPmWeekReport({ leads: [noUtm('x1', { converted: true, ltv: 1000 }), noUtm('x2', { createdAt: '2026-12-04' })], from: '2026-12-02', to: '2026-12-08', meta: daily, google: [], submissions: [] });
+const byAd = Object.fromEntries(r2.ads.map((a) => [a.adId, a]));
+assert.equal(byAd.a1.momenceLeads, 0.75); assert.equal(byAd.a2.momenceLeads, 1.25, 'Dec 3 split 3:1, Dec 4 all to a2');
+assert.equal(byAd.a1.converted, 0.75); assert.equal(byAd.a1.sales, 750); assert.ok(byAd.a1.modelled);
+assert.equal(r2.total.momenceMeta, 2, 'backend off: website leads at a studio with live Meta ads count as Meta');
+// Backend on: only fbclid submissions are Meta.
+const r3 = buildPmWeekReport({ leads: [noUtm('y1', { phone: '9000000001' }), noUtm('y2', { phone: '9000000002' })], from: '2026-12-02', to: '2026-12-08', meta: daily, google: [],
+  submissions: [S('t1', { phone10: '9000000001', fbclid: 'IwAR1', utmContent: '', utmCampaign: '', utmSource: '' }), S('t2', { phone10: '9000000002', utmContent: '', utmCampaign: '', utmSource: '' })] });
+assert.equal(r3.total.momenceMeta, 1, 'only the fbclid lead is Meta');
+assert.equal(r3.ads.reduce((n, a) => n + a.momenceLeads, 0), 1);
+assert.equal(r3.ads.reduce((n, a) => n + a.submissions, 0), 1);
 console.log('PASS: PM week Wed–Tue window, missing-lead reasons, ad/campaign/location joins.');
