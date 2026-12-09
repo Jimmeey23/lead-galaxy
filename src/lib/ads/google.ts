@@ -1,9 +1,10 @@
 import type { PlatformAdRow, PlatformResult } from "./meta";
 
 /**
- * Google Ads API (REST searchStream). Env: GOOGLE_ADS_DEVELOPER_TOKEN, GOOGLE_ADS_CLIENT_ID,
+ * Google Ads API (REST searchStream). Env: GOOGLE_ADS_CLIENT_ID,
  * GOOGLE_ADS_CLIENT_SECRET, GOOGLE_ADS_REFRESH_TOKEN, GOOGLE_ADS_CUSTOMER_ID (comma list ok),
- * optional GOOGLE_ADS_LOGIN_CUSTOMER_ID (manager) and GOOGLE_ADS_API_VERSION (default v22).
+ * optional GOOGLE_ADS_LOGIN_CUSTOMER_ID (manager), GOOGLE_ADS_API_VERSION (default v26) and
+ * GOOGLE_ADS_DEVELOPER_TOKEN (retired Sept 2026; access now comes from the Cloud project — sent only if set).
  */
 const env = (k: string) => (process.env[k] ?? "").trim();
 const digits = (s: string) => s.replace(/\D/g, "");
@@ -29,21 +30,22 @@ type Row = { campaign?: { id?: string; name?: string }; adGroup?: { name?: strin
 
 export async function googleAdInsights(from: string, to: string): Promise<PlatformResult> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new Error("bad date");
-  const need = ["GOOGLE_ADS_DEVELOPER_TOKEN", "GOOGLE_ADS_CLIENT_ID", "GOOGLE_ADS_CLIENT_SECRET", "GOOGLE_ADS_REFRESH_TOKEN", "GOOGLE_ADS_CUSTOMER_ID"];
+  const need = ["GOOGLE_ADS_CLIENT_ID", "GOOGLE_ADS_CLIENT_SECRET", "GOOGLE_ADS_REFRESH_TOKEN", "GOOGLE_ADS_CUSTOMER_ID"];
   const missing = need.filter((k) => !env(k));
   if (missing.length === need.length) return { configured: false, rows: [], errors: [] };
   if (missing.length) return { configured: true, rows: [], errors: [`Google Ads: missing ${missing.join(", ")}`] };
   const key = `${from}|${to}`;
   const hit = st.memo.get(key);
   if (hit && Date.now() - hit.at < 15 * 60_000) return hit.v;
-  const version = env("GOOGLE_ADS_API_VERSION") || "v22";
+  const version = env("GOOGLE_ADS_API_VERSION") || "v26";
   const rows: PlatformAdRow[] = [];
   const errors: string[] = [];
   const query = `SELECT campaign.id, campaign.name, ad_group.name, ad_group_ad.ad.id, ad_group_ad.ad.name, metrics.cost_micros, metrics.impressions, metrics.clicks, metrics.conversions, metrics.all_conversions FROM ad_group_ad WHERE segments.date BETWEEN '${from}' AND '${to}' AND metrics.impressions > 0`;
   try {
     const token = await accessToken();
     for (const cid of env("GOOGLE_ADS_CUSTOMER_ID").split(",").map(digits).filter(Boolean)) {
-      const headers: Record<string, string> = { authorization: `Bearer ${token}`, "developer-token": env("GOOGLE_ADS_DEVELOPER_TOKEN"), "content-type": "application/json" };
+      const headers: Record<string, string> = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+      if (env("GOOGLE_ADS_DEVELOPER_TOKEN")) headers["developer-token"] = env("GOOGLE_ADS_DEVELOPER_TOKEN");
       if (env("GOOGLE_ADS_LOGIN_CUSTOMER_ID")) headers["login-customer-id"] = digits(env("GOOGLE_ADS_LOGIN_CUSTOMER_ID"));
       const res = await fetch(`https://googleads.googleapis.com/${version}/customers/${cid}/googleAds:searchStream`, { method: "POST", headers, body: JSON.stringify({ query }), cache: "no-store" });
       const j = (await res.json()) as { results?: Row[] }[] | { error?: { message?: string } };
