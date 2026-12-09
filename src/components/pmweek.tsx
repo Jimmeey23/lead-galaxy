@@ -91,7 +91,7 @@ export function PmWeekModule() {
 
       <Card
         title={`Ad performance · ${data.week.label}`}
-        subtitle={`Meta delivery joined to Momence outcomes without relying on UTMs: lead channel from the website backend fbclid${data.sources.backend.configured ? "" : " (backend not connected — all website leads at studios with live Meta ads count as Meta)"}, campaign from campaign name ↔ studio, ad by each ad's share of Meta-reported leads on the lead's day. ≈ = modelled (fractional). Conversions & sales from Sales data.`}
+        subtitle={`Meta delivery joined to Momence outcomes without relying on UTMs: lead channel from the website backend fbclid${data.sources.backend.configured ? "" : " (backend not connected — all website leads at studios with live Meta ads count as Meta)"}, campaign from campaign name ↔ studio, each lead then assigned wholly to one ad, weighted by that ad's share of Meta-reported leads on the lead's day. ≈ = modelled assignment. Conversions & sales from Sales data.`}
         actions={<Select className="w-[150px]" value={adLevel} onChange={(v) => setAdLevel(v as "ad" | "campaign")} options={[{ value: "campaign", label: "By campaign" }, { value: "ad", label: "By ad" }]} />}
         padded={false}
       >
@@ -171,8 +171,8 @@ const AD_COLS: { key: keyof AdPerf; label: string; fmt: (v: number | null) => st
   { key: "cpc", label: "CPC", fmt: (v) => inr(v), tip: "Spend ÷ clicks" },
   { key: "platformLeads", label: "Platform leads", fmt: (v) => num(v), tip: "Meta: Lead events (pixel/form); Google: conversions" },
   { key: "cplPlatform", label: "CPL (platform)", fmt: (v) => (v == null ? "—" : inr(v)), tip: "Spend ÷ platform leads" },
-  { key: "submissions", label: "Submissions", fmt: cnt, tip: "Website backend submissions: exact ad ID if present, else fbclid submissions allocated by daily Meta lead share" },
-  { key: "momenceLeads", label: "Momence leads", fmt: cnt, tip: "Momence website leads attributed to this ad. Without an ad ID, each Meta lead (fbclid, or all studio leads until the backend is connected) is split across its studio campaign's ads by that day's Meta-reported lead share — fractional values are modelled", momence: "leads" },
+  { key: "submissions", label: "Submissions", fmt: cnt, tip: "Website backend submissions: exact ad ID if present, else fbclid submissions assigned to one ad by daily Meta lead share" },
+  { key: "momenceLeads", label: "Momence leads", fmt: cnt, tip: "Momence website leads attributed to this ad. Without an ad ID, each Meta lead (fbclid, or all studio leads until the backend is connected) is assigned to one of its studio campaign's ads, weighted by that day's Meta-reported lead share (≈ modelled)", momence: "leads" },
   { key: "costPerMomenceLead", label: "Cost / Momence lead", fmt: (v) => (v == null ? "—" : inr(v)), tip: "Spend ÷ Momence leads", momence: "leads" },
   { key: "trials", label: "Trials", fmt: cnt, tip: "Momence leads with a check-in after lead date", momence: "trials" },
   { key: "trialRate", label: "Trial %", fmt: (v) => pctStr(v), tip: "Trials ÷ Momence leads", momence: "trialRate" },

@@ -40,8 +40,16 @@ const A = (adId, date, leads) => ({ platform: 'Meta', date, adId, adName: adId, 
 const daily = [A('a1', '2026-12-03', 3), A('a2', '2026-12-03', 1), A('a1', '2026-12-04', 0), A('a2', '2026-12-04', 2)];
 const r2 = buildPmWeekReport({ leads: [noUtm('x1', { converted: true, ltv: 1000 }), noUtm('x2', { createdAt: '2026-12-04' })], from: '2026-12-02', to: '2026-12-08', meta: daily, google: [], submissions: [] });
 const byAd = Object.fromEntries(r2.ads.map((a) => [a.adId, a]));
-assert.equal(byAd.a1.momenceLeads, 0.75); assert.equal(byAd.a2.momenceLeads, 1.25, 'Dec 3 split 3:1, Dec 4 all to a2');
-assert.equal(byAd.a1.converted, 0.75); assert.equal(byAd.a1.sales, 750); assert.ok(byAd.a1.modelled);
+// Whole-lead assignment: x2 (Dec 4) must go to a2 (only ad with leads that day); x1 goes wholly to a1 or a2.
+const allAds = r2.ads.reduce((n, a) => n + a.momenceLeads, 0);
+assert.equal(allAds, 2); for (const a of r2.ads) { assert.ok(Number.isInteger(a.momenceLeads)); assert.ok(Number.isInteger(a.converted)); }
+assert.ok(byAd.a2.momenceLeads >= 1, 'Dec 4 lead all to a2');
+assert.equal(r2.ads.reduce((n, a) => n + a.converted, 0), 1); assert.equal(r2.ads.reduce((n, a) => n + a.sales, 0), 1000);
+assert.ok(r2.ads.some((a) => a.modelled));
+// Weighted pick tracks shares over many leads (3:1 day).
+const many = Array.from({ length: 400 }, (_, i) => noUtm('m' + i));
+const rm = buildPmWeekReport({ leads: many, from: '2026-12-02', to: '2026-12-08', meta: daily, google: [], submissions: [] });
+const a1n = rm.ads.find((a) => a.adId === 'a1').momenceLeads; assert.ok(a1n > 260 && a1n < 340, 'about 75% to a1, got ' + a1n);
 assert.equal(r2.total.momenceMeta, 2, 'backend off: website leads at a studio with live Meta ads count as Meta');
 // Backend on: only fbclid submissions are Meta.
 const r3 = buildPmWeekReport({ leads: [noUtm('y1', { phone: '9000000001' }), noUtm('y2', { phone: '9000000002' })], from: '2026-12-02', to: '2026-12-08', meta: daily, google: [],

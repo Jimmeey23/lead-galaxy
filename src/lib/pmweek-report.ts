@@ -23,7 +23,7 @@ export type AdPerf = {
   submissions: number; momenceLeads: number; trials: number; converted: number; sales: number;
   costPerMomenceLead: number | null; costPerConversion: number | null; trialRate: number; conversionRate: number; roas: number | null;
   missing: number; reasons: Record<string, number>; momenceIds: string[];
-  /** True when Momence outcomes are allocated (fractional) rather than exact per-lead ad IDs. */
+  /** True when Momence outcomes are assigned by weighted pick rather than exact per-lead ad IDs. */
   modelled?: boolean;
 };
 
@@ -178,7 +178,7 @@ export function buildPmWeekReport(input: {
    *     (gclid → Google). Backend not connected: every website lead at a studio with live Meta ads.
    *  2. Campaign — the studio's campaign(s), from campaign name ↔ Momence studio (city-wide ads for
    *     "studio unknown" leads).
-   *  3. Ad — split across those ads by each ad's share of Meta-reported pixel leads on the lead's
+   *  3. Ad — each lead goes wholly to one of those ads, picked with weight = each ad's share of Meta-reported pixel leads on the lead's
    *     creation day (then week share, then spend share). An exact ad ID in UTMs, if present, wins.
    */
   const cityOf = (studio: string) => (/bengaluru|kenkere|copper|indiranagar|plash|sadashivnagar/i.test(studio) ? "Bengaluru" : /mumbai|supreme|bandra|kwality|kemps/i.test(studio) ? "Mumbai" : null);
@@ -199,6 +199,16 @@ export function buildPmWeekReport(input: {
     return [];
   };
   const backendOn = input.submissions.length > 0;
+  /** Give the whole person to one ad: a stable weighted pick by ID, so counts stay whole numbers
+   *  and, across many leads, each ad's total tracks its share. Flags the ad as modelled. */
+  const pick = (shares: { ad: PlatformAdRow; w: number }[], id: string): { ad: PlatformAdRow; w: number; modelled: boolean }[] => {
+    if (shares.length <= 1) return shares.map((x) => ({ ...x, w: 1, modelled: false }));
+    let h = 2166136261;
+    for (const c of id) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+    let u = (h >>> 0) / 4294967296;
+    for (const x of shares) { if ((u -= x.w) < 0) return [{ ad: x.ad, w: 1, modelled: true }]; }
+    return [{ ad: shares[shares.length - 1].ad, w: 1, modelled: true }];
+  };
   const credit = (ad: PlatformAdRow, w: number, l: Lead) => {
     const k = keyOf(ad);
     if (!perf.has(k)) perf.set(k, blank(ad));
@@ -207,7 +217,6 @@ export function buildPmWeekReport(input: {
     if (l.tried) p.trials += w;
     if (l.converted) p.converted += w;
     p.sales += (l.ltv ?? 0) * w;
-    if (w < 1) p.modelled = true;
   };
   for (const l of weekLeads) {
     const exact = resolveAd(l);
@@ -226,7 +235,7 @@ export function buildPmWeekReport(input: {
       }
       continue;
     }
-    for (const { ad, w } of shares) credit(ad, w, l);
+    for (const { ad, w, modelled } of pick(shares, l.id)) { credit(ad, w, l); if (modelled) perf.get(keyOf(ad))!.modelled = true; }
   }
   for (const u of unmatched.values()) unmatchedMomence.push({ ...u, leads: u.ids.length });
   const missingBySub = new Map(missing.map((m) => [m.submissionId, m]));
@@ -234,17 +243,15 @@ export function buildPmWeekReport(input: {
     const exact = resolveAd(sub);
     const studio = subStudio(sub, matchSubmission(sub).lead);
     const shares = exact.ad && exact.adLevel ? [{ ad: exact.ad, w: 1 }] : sub.fbclid ? adWeight(metaDaily, studio, sub.date) : sub.gclid ? adWeight(input.google, studio, sub.date) : [];
-    for (const { ad, w } of shares) { const k = keyOf(ad); if (!perf.has(k)) perf.set(k, blank(ad)); perf.get(k)!.submissions += w; }
+    const picked = pick(shares, sub.rowId);
+    for (const { ad, w } of picked) { const k = keyOf(ad); if (!perf.has(k)) perf.set(k, blank(ad)); perf.get(k)!.submissions += w; }
     // Not-counted submissions without an exact ad ID: allocate to ads by the same click-ID share.
     const m = missingBySub.get(sub.rowId);
     if (m && !m.adId && shares.length) {
-      const top = [...shares].sort((a, b) => b.w - a.w)[0].ad;
-      m.platform = top.platform; m.campaign = top.campaignName;
-      for (const { ad, w } of shares) {
-        const p = perf.get(keyOf(ad))!;
-        p.missing += w; p.reasons[m.reasonKey] = (p.reasons[m.reasonKey] ?? 0) + w;
-        if (w < 1) p.modelled = true;
-      }
+      const { ad } = picked[0];
+      m.platform = ad.platform; m.campaign = ad.campaignName;
+      const p = perf.get(keyOf(ad))!;
+      p.missing += 1; p.reasons[m.reasonKey] = (p.reasons[m.reasonKey] ?? 0) + 1;
     }
   }
   for (const m of missing) {
