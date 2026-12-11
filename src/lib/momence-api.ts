@@ -145,6 +145,12 @@ async function loadHost(host: HostKey): Promise<MomenceLead[]> {
 
 const TTL = 10 * 60_000;
 
+/** Forgets deleted leads in the cached Momence lists so they do not come back before the next fetch. */
+export function forgetMomenceLeads(ids: string[]) {
+  const gone = new Set(ids);
+  for (const s of Object.values(state.leads)) if (s) s.rows = s.rows.filter((r) => !gone.has(r.id));
+}
+
 /** All Momence leads for configured hosts. Hosts without credentials are skipped and reported. */
 export async function getMomenceLeads(force = false): Promise<{ rows: MomenceLead[]; hosts: HostKey[]; missing: HostKey[]; errors: string[]; fetchedAt: string | null }> {
   const hosts = (Object.keys(ENV_PREFIX) as HostKey[]).filter((h) => creds(h));

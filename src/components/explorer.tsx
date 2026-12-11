@@ -17,6 +17,7 @@ import {
   GripVertical,
   Layers,
   Pencil,
+  Trash2,
   Pin,
   RotateCcw,
   ShieldAlert,
@@ -203,6 +204,7 @@ export function LeadExplorer() {
   const [detail, setDetail] = useState<Lead | null>(null);
   const [expanded, setExpanded] = useState<string[]>([]);
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [aiFilter, setAiFilter] = useState<"all" | "overdue" | "missed" | "opportunities">("all");
   const dragKey = useRef<string | null>(null);
 
@@ -294,6 +296,7 @@ export function LeadExplorer() {
 
         <div className="ml-auto flex items-center gap-2">
           {selected.length > 0 && <Button variant="primary" size="sm" onClick={() => setBulkOpen(true)}><Pencil size={13} /> Bulk edit ({selected.length})</Button>}
+          {selected.length > 0 && <Button variant="danger" size="sm" onClick={() => setDeleteOpen(true)}><Trash2 size={13} /> Delete ({selected.length})</Button>}
           <Button variant="outline" size="sm" onClick={() => exportData("csv")}><Download size={13} /> CSV</Button>
           <Button variant="outline" size="sm" onClick={() => exportData("xls")}><Download size={13} /> Excel</Button>
           <Button variant="ghost" size="sm" onClick={() => { setVisible(DEFAULT_VISIBLE); setOrder(COLS.map((c) => c.key)); setWidths({}); setPinned(["fullName"]); setColFilters({}); setGroupBy([]); setSort([{ field: "createdAt", dir: "desc" }]); setPage(1); }}><RotateCcw size={13} /> Reset</Button>
@@ -442,6 +445,7 @@ export function LeadExplorer() {
       )}
 
       <LeadDrawer lead={detail} onClose={() => setDetail(null)} onSaved={bumpRefresh} />
+      <BulkDeleteDrawer open={deleteOpen} ids={selected} onClose={() => setDeleteOpen(false)} onDone={(gone) => { setSelected((s) => s.filter((id) => !gone.includes(id))); bumpRefresh(); }} />
       <BulkEditDrawer open={bulkOpen} ids={selected} onClose={() => setBulkOpen(false)} onDone={() => { setSelected([]); bumpRefresh(); }} />
     </div>
   );
@@ -502,6 +506,48 @@ function BulkEditDrawer({ open, ids, onClose, onDone }: { open: boolean; ids: st
     }>
       <div className="space-y-3">
         {BULK_FIELDS.map((f) => <div key={f}><p className="text-faint mb-1 text-[11px]">{f}</p><Input placeholder="leave blank to keep existing" value={patch[f] ?? ""} onChange={(e) => { const v = e.target.value; setPatch((p) => { const n = { ...p }; if (v) n[f] = v; else delete n[f]; return n; }); }} /></div>)}
+        {log.length > 0 && <div className="card max-h-64 divide-y overflow-auto">{log.map((l) => <div key={l.id} className="flex items-center justify-between gap-2 px-3 py-1.5 text-[12px]"><span className="num">{l.id}</span><span style={{ color: l.ok ? "var(--positive)" : "var(--critical)" }} className="truncate">{l.message}</span></div>)}</div>}
+      </div>
+    </Drawer>
+  );
+}
+
+const ADMIN_KEY_STORE = "lead-intel-admin-key";
+
+function BulkDeleteDrawer({ open, ids, onClose, onDone }: { open: boolean; ids: string[]; onClose: () => void; onDone: (deleted: string[]) => void }) {
+  const [key, setKey] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState("");
+  const [log, setLog] = useState<{ id: string; ok: boolean; message: string }[]>([]);
+  const close = () => { setConfirm(""); setError(""); setLog([]); onClose(); };
+  const run = async () => {
+    setRunning(true); setError(""); setLog([]);
+    const adminKey = key || sessionStorage.getItem(ADMIN_KEY_STORE) || "";
+    try {
+      const res = await fetch(new URL("/api/momence", window.location.origin).href, { method: "DELETE", headers: { "content-type": "application/json", "x-admin-key": adminKey }, body: JSON.stringify({ ids }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) { setError(j.error ?? `Delete failed (HTTP ${res.status})`); return; }
+      sessionStorage.setItem(ADMIN_KEY_STORE, adminKey);
+      const results: { id: string; ok: boolean; message: string }[] = j.results ?? [];
+      setLog(results); setConfirm("");
+      onDone(results.filter((r) => r.ok).map((r) => r.id));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setRunning(false);
+    }
+  };
+  const ready = !running && ids.length > 0 && ids.length <= 200 && confirm === "DELETE";
+  return (
+    <Drawer open={open} onClose={close} title={`Delete ${ids.length} lead${ids.length === 1 ? "" : "s"} from Momence`} subtitle="Permanent: Momence has no undo" footer={
+      <div className="flex items-center justify-between"><span className="text-faint text-[11.5px]">{log.length ? `${log.filter((l) => l.ok).length} deleted · ${log.filter((l) => !l.ok).length} failed` : ids.length > 200 ? "At most 200 leads at a time" : "Type DELETE to confirm"}</span><Button variant="danger" size="sm" onClick={run} disabled={!ready}>{running ? "Deleting…" : `Delete ${ids.length}`}</Button></div>
+    }>
+      <div className="space-y-3 text-[12.5px]">
+        <div className="card flex gap-2 p-3" style={{ background: "var(--critical-soft)" }}><AlertTriangle size={15} style={{ color: "var(--critical)" }} className="shrink-0" /><p>These leads are deleted in Momence for good. Rows in the leads sheet are not removed (the app can only read the sheet); they will show as &quot;Not found in Momence&quot; until removed there.</p></div>
+        <div><p className="text-faint mb-1 text-[11px]">Admin key (leave blank to reuse the one from this browser session)</p><Input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} /></div>
+        <div><p className="text-faint mb-1 text-[11px]">Type DELETE to confirm</p><Input autoComplete="off" value={confirm} onChange={(e) => setConfirm(e.target.value)} /></div>
+        {error && <p style={{ color: "var(--critical)" }}>{error}</p>}
         {log.length > 0 && <div className="card max-h-64 divide-y overflow-auto">{log.map((l) => <div key={l.id} className="flex items-center justify-between gap-2 px-3 py-1.5 text-[12px]"><span className="num">{l.id}</span><span style={{ color: l.ok ? "var(--positive)" : "var(--critical)" }} className="truncate">{l.message}</span></div>)}</div>}
       </div>
     </Drawer>

@@ -1,7 +1,9 @@
 import { resolveMomenceHost, MOMENCE_HOSTS } from "@/lib/momence-host";
 import { momenceFetch, momenceConfigured } from "@/lib/momence-auth";
 import { NextResponse } from "next/server";
-import { getLeads, patchLead } from "@/lib/sheet";
+import { getLeads, patchLead, removeLeads } from "@/lib/sheet";
+import { forgetMomenceLeads } from "@/lib/momence-api";
+import { checkAdminKey } from "@/lib/admin-key";
 import type { Lead } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -146,4 +148,48 @@ export async function PUT(req: Request) {
     failed: results.filter((r) => !r.ok).length,
     configured: momenceConfigured(),
   });
+}
+
+const MAX_DELETE = 200;
+
+async function deleteOne(lead: Lead) {
+  const hostId = resolveMomenceHost(lead);
+  if (!/^\d+$/.test(lead.id)) return { id: lead.id, ok: false, status: 0, message: "Not a Momence lead ID" };
+  try {
+    const res = await momenceFetch(`https://momence.com/_api/primary/host/${hostId}/customer-leads/${lead.id}`, {
+      method: "DELETE",
+      headers: {
+        accept: "application/json, text/plain, */*",
+        origin: "https://momence.com",
+        referer: `https://momence.com/dashboard/${hostId}/leads`,
+        "x-origin": `https://momence.com/dashboard/${hostId}/leads`,
+        "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36",
+      },
+    });
+    const text = await res.text();
+    return { id: lead.id, ok: res.ok, status: res.status, message: res.ok ? "Deleted in Momence" : text.slice(0, 300) || `HTTP ${res.status}` };
+  } catch (e) {
+    return { id: lead.id, ok: false, status: 0, message: (e as Error).message };
+  }
+}
+
+/** DELETE /api/momence { ids: string[] } with header x-admin-key. Permanently deletes leads in Momence. */
+export async function DELETE(req: Request) {
+  const auth = checkAdminKey(req);
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+  if (!momenceConfigured()) return NextResponse.json({ error: "Momence login is not configured, so nothing was deleted." }, { status: 503 });
+  const body = (await req.json().catch(() => null)) as { ids?: unknown } | null;
+  const ids = Array.isArray(body?.ids) ? [...new Set(body.ids.filter((x): x is string => typeof x === "string"))] : [];
+  if (!ids.length) return NextResponse.json({ error: "No lead IDs given." }, { status: 400 });
+  if (ids.length > MAX_DELETE) return NextResponse.json({ error: `At most ${MAX_DELETE} leads per delete.` }, { status: 400 });
+  const cache = await getLeads();
+  const byId = new Map(cache.leads.map((l) => [l.id, l]));
+  const results = [];
+  for (const id of ids) {
+    const lead = byId.get(id);
+    results.push(lead ? await deleteOne(lead) : { id, ok: false, status: 404, message: "Lead not found" });
+  }
+  const deleted = results.filter((r) => r.ok).map((r) => r.id);
+  if (deleted.length) { removeLeads(deleted); forgetMomenceLeads(deleted); }
+  return NextResponse.json({ results, succeeded: deleted.length, failed: results.length - deleted.length });
 }

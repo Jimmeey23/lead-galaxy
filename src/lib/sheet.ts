@@ -487,6 +487,15 @@ export async function getLeads(force = false): Promise<Cache> {
   return cache;
 }
 
+/** Drops leads from the in-memory cache (after they were deleted in Momence). */
+export function removeLeads(ids: string[]) {
+  const gone = new Set(ids);
+  const before = cache.leads.length;
+  cache.leads = cache.leads.filter((l) => !gone.has(l.id));
+  if (cache.momence) cache.momence = { ...cache.momence, rows: cache.momence.rows.filter((m) => !gone.has(m.id)) };
+  if (cache.leads.length !== before) cache.version++;
+}
+
 export function patchLead(id: string, patch: Partial<Lead>) {
   const l = cache.leads.find((x) => x.id === id);
   if (l) {
