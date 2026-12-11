@@ -18,6 +18,7 @@ export type MomenceLead = {
   stageId: number | null;
   stageName: string;
   memberId: string | null;
+  name: string;
   email: string;
   phone: string;
 };
@@ -109,7 +110,7 @@ export function toISTDate(iso: string): string {
   return new Date(t + 330 * 60_000).toISOString().slice(0, 10);
 }
 
-type RawLead = { id: number; email: string | null; phoneNumber: string | null; sourceId: number; stageId: number | null; memberId: number | null; createdAt: string };
+type RawLead = { id: number; firstName?: string | null; lastName?: string | null; email: string | null; phoneNumber: string | null; sourceId: number; stageId: number | null; memberId: number | null; createdAt: string };
 
 async function loadHost(host: HostKey): Promise<MomenceLead[]> {
   const [sources, stages, leads] = await Promise.all([
@@ -134,6 +135,7 @@ async function loadHost(host: HostKey): Promise<MomenceLead[]> {
       stageId: l.stageId,
       stageName: l.stageId != null ? stg.get(l.stageId) ?? `Stage ${l.stageId}` : "",
       memberId: l.memberId != null ? String(l.memberId) : null,
+      name: [l.firstName, l.lastName].map((x) => (x ?? "").trim()).filter(Boolean).join(" "),
       email: (l.email ?? "").toLowerCase(),
       phone: (l.phoneNumber ?? "").replace(/\D/g, "").slice(-10),
     });

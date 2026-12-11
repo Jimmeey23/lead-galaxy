@@ -37,13 +37,18 @@ export function applyMomenceTruth(leads: Lead[], momence: MomenceLead[], loadedH
       l.won = isWonStage(m.stageName);
     }
     if (!l.memberId && m.memberId) l.memberId = m.memberId;
+    // Sheet rows sometimes lack contact details Momence has: fill the gaps, never overwrite.
+    if (!l.fullName && m.name) l.fullName = m.name;
+    if (!l.phone && m.phone) l.phone = m.phone;
+    if (!l.email && m.email) l.email = m.email;
+    if ((l.phone || l.email) && l.issues.includes("No contact details")) l.issues = l.issues.filter((i) => i !== "No contact details");
     l.hostId = m.hostId;
   }
   const byAssociate = associateStudioMap(leads);
   for (const m of momence) {
     if (sheetIds.has(m.id)) continue;
     const stub: Lead = {
-      id: m.id, fullName: "", phone: m.phone, email: m.email, createdAt: m.createdAtIST || null,
+      id: m.id, fullName: m.name, phone: m.phone, email: m.email, createdAt: m.createdAtIST || null,
       sourceId: String(m.sourceId), sourceName: m.sourceName, memberId: m.memberId ?? "", convertedAt: null,
       stageName: m.stageName || "Unknown", associate: "Unassigned", remarks: "",
       followUps: [{ date: null, comment: "" }, { date: null, comment: "" }, { date: null, comment: "" }, { date: null, comment: "" }],
