@@ -289,8 +289,8 @@ ${d.missing.map((m) => `<tr><td>${esc(m.name || "—")}<span class="s">${esc([ma
 
 const csvCell = (v: unknown) => {
   const s = String(v ?? "");
-  const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s; // block spreadsheet formula injection
-  return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+  const safe = typeof v === "string" && /^[=+\-@\t\r]/.test(s) ? `'${s}` : s; // block spreadsheet formula injection (strings only: keep negative numbers numeric)
+  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
 const csv = (rows: unknown[][]) => "﻿" + rows.map((r) => r.map(csvCell).join(",")).join("\n");
 const r2 = (n: number | null) => (n == null ? "" : Math.round(n * 100) / 100);

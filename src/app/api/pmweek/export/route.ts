@@ -3,17 +3,19 @@ import { exportCsv, exportHtml } from "@/lib/pmweek-export";
 import { fetchCreatives, type Creative } from "@/lib/ads/creatives";
 import { isCreativeImageUrl } from "@/lib/ads/creative-url";
 
+const INLINE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+
 /** Embed thumbnails as data URIs so the downloaded report shows them offline, in print, and in
  *  browsers that block fbcdn.net; signed Meta URLs also expire within days. */
 async function inlineThumbnails(creatives: Record<string, Creative>) {
   const list = Object.values(creatives).filter((c) => c.thumbnail && isCreativeImageUrl(c.thumbnail));
   for (let i = 0; i < list.length; i += 8) {
     await Promise.all(list.slice(i, i + 8).map(async (c) => {
-      const res = await fetch(c.thumbnail!, { redirect: "error", cache: "no-store" }).catch(() => null);
-      const type = res?.headers.get("content-type") ?? "";
-      if (!res?.ok || !type.startsWith("image/")) return;
-      const buf = Buffer.from(await res.arrayBuffer());
-      if (buf.byteLength <= 600_000) c.thumbnail = `data:${type.split(";")[0]};base64,${buf.toString("base64")}`;
+      const res = await fetch(c.thumbnail!, { redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10_000) }).catch(() => null);
+      const type = (res?.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+      if (!res?.ok || !INLINE_TYPES.has(type)) return; // other types would be rejected by the report's safeImg
+      const buf = Buffer.from(await res.arrayBuffer().catch(() => new ArrayBuffer(0)));
+      if (buf.byteLength && buf.byteLength <= 600_000) c.thumbnail = `data:${type};base64,${buf.toString("base64")}`;
     }));
   }
 }
