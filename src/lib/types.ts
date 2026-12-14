@@ -7,6 +7,8 @@ export type Lead = {
   sourceId: string;
   sourceName: string;
   memberId: string;
+  /** How Sales/Check-ins rows were matched: Member ID first, email as fallback. */
+  joinedBy?: "Member ID" | "Email" | null;
   convertedAt: string | null;
   stageName: string;
   associate: string;

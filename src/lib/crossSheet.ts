@@ -9,6 +9,10 @@ export const CHECKINS_SHEET_ID =
 const SALES_CSV = `https://docs.google.com/spreadsheets/d/${SALES_SHEET_ID}/export?format=csv&gid=0`;
 const CHECKINS_CSV = `https://docs.google.com/spreadsheets/d/${CHECKINS_SHEET_ID}/export?format=csv&gid=0`;
 
+/** Map key for the email fallback join (Member ID keys never contain this prefix). */
+export const EMAIL_KEY = "email:";
+export const emailKey = (email: string) => EMAIL_KEY + email.trim().toLowerCase();
+
 /* ----------------------------- Types -------------------------------- */
 export type SaleAgg = {
   memberId: string;
@@ -90,11 +94,9 @@ export async function fetchSalesAggs(): Promise<Map<string, SaleAgg>> {
   }
 
   const byMember = new Map<string, SaleAgg>();
-  const keyFor = (mid: string) => mid;
   unmatchedSalesRows = 0;
 
-  function getAgg(mid: string, email: string): SaleAgg {
-    const k = keyFor(mid);
+  function getAgg(k: string, mid: string, email: string): SaleAgg {
     let a = byMember.get(k);
     if (!a) {
       a = {
@@ -118,21 +120,24 @@ export async function fetchSalesAggs(): Promise<Map<string, SaleAgg>> {
     const row = rows[r];
     if (!row) continue;
     const mid = cleanStr(row[iMid]);
-    const email = cleanStr(row[iEmail]);
-    // Member ID is the only join key; email-only rows are counted as unmatched, never attributed.
-    if (!mid) { unmatchedSalesRows++; continue; }
+    const email = cleanStr(row[iEmail]).toLowerCase();
+    // Member ID is the primary join key; email is the fallback (keyed with EMAIL_KEY prefix).
+    const keys = [mid, email.includes("@") ? emailKey(email) : ""].filter(Boolean);
+    if (!keys.length) { unmatchedSalesRows++; continue; }
+    if (!mid) unmatchedSalesRows++;
     const status = cleanStr(row[iStatus]).toLowerCase();
     const voided = cleanStr(row[iVoided]).toLowerCase() === "true";
     const isSucceeded = status === "succeeded" && !voided;
     const val = cleanNum(row[iPayVal]);
     const date = cleanDate(row[iDate]);
     const loc = cleanStr(row[iLoc]) || "Unknown";
-    const agg = getAgg(mid, email);
+    for (const key of keys) {
+    const agg = getAgg(key, mid, email);
     agg.raw++;
-    if (isEligibleConversionSale({ memberId: mid, date, value: val, paymentStatus: status, voided,
+    if (isEligibleConversionSale({ memberId: mid || email, date, value: val, paymentStatus: status, voided,
       category: cleanStr(row[iCategory]), product: cleanStr(row[iProduct]),
       paymentItem: cleanStr(row[iPayItem]), membershipName: cleanStr(row[iMembership]) })) {
-      agg.conversionSales.push({ memberId: mid, date: date!, value: val!,
+      agg.conversionSales.push({ memberId: mid || email, date: date!, value: val!,
         membershipNames: [cleanStr(row[iMembership]), cleanStr(row[iProduct]), cleanStr(row[iPayItem])].filter((name) => !!name && name !== "-") });
     }
     if (isSucceeded) {
@@ -146,6 +151,7 @@ export async function fetchSalesAggs(): Promise<Map<string, SaleAgg>> {
       agg.byLocation[loc] = agg.byLocation[loc] || { purchases: 0, ltv: 0 };
       agg.byLocation[loc].purchases++;
       if (val) agg.byLocation[loc].ltv += val;
+    }
     }
   }
   for (const agg of byMember.values()) agg.conversionSales.sort((a, b) => a.date.localeCompare(b.date));
@@ -188,8 +194,8 @@ export async function fetchCheckinAggs(): Promise<Map<string, CheckinAgg>> {
     const mid = cleanStr(row[iMid]);
     const email = cleanStr(row[iEmail]);
     checkinRowCount++;
-    if (!mid) continue;
-    const k = mid;
+    const ckKeys = [mid, email.includes("@") ? emailKey(email) : ""].filter(Boolean);
+    for (const k of ckKeys) {
     let a = byMember.get(k);
     if (!a) {
       a = {
@@ -239,6 +245,7 @@ export async function fetchCheckinAggs(): Promise<Map<string, CheckinAgg>> {
     } else {
       a.paidVisits++;
     }
+    }
   }
   // unique sessions approx: use byLocation? we didn't track session id per agg to keep lean
   return byMember;
@@ -266,7 +273,7 @@ export async function fetchCrossSheet(): Promise<{
   const sales = salesResult.value;
   const checkinsAvailable = checkinsResult.status === "fulfilled";
   const checkins = checkinsResult.status === "fulfilled" ? checkinsResult.value : new Map<string, CheckinAgg>();
-  const salesRows = [...sales.values()].reduce((n, v) => n + v.raw, 0) + unmatchedSalesRows;
+  const salesRows = [...sales].reduce((n, [k, v]) => n + (k.startsWith(EMAIL_KEY) ? 0 : v.raw), 0) + unmatchedSalesRows;
   const checkinRows = checkinRowCount;
   return {
     sales,

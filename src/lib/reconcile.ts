@@ -3,7 +3,7 @@
  * The leads sheet / backend is used to enrich and to explain count differences.
  */
 import type { MomenceLead, HostKey } from "./momence-api";
-import { associateStudioMap, isWebsiteSource, resolveStudio, stageGroup, STUDIO_ORDER } from "./scope";
+import { associateStudioMap, isKnownStudio, isWebsiteSource, resolveStudio, stageGroup, STUDIO_ORDER } from "./scope";
 import { isWonStage } from "./conversion";
 import type { Lead } from "./types";
 
@@ -45,6 +45,13 @@ export function applyMomenceTruth(leads: Lead[], momence: MomenceLead[], loadedH
     l.hostId = m.hostId;
   }
   const byAssociate = associateStudioMap(leads);
+  // Momence carries no centre: inherit the studio of the same person's sheet lead (Member ID, phone, then email).
+  const sheetStudio = new Map<string, string>();
+  for (const l of leads) {
+    if (!isKnownStudio(l.studio)) continue;
+    for (const k of [l.memberId && `m:${l.memberId}`, l.phone && `p:${l.phone.replace(/\D/g, "").slice(-10)}`, l.email && `e:${l.email.toLowerCase()}`])
+      if (k && !sheetStudio.has(k)) sheetStudio.set(k, l.studio);
+  }
   for (const m of momence) {
     if (sheetIds.has(m.id)) continue;
     const stub: Lead = {
@@ -60,7 +67,10 @@ export function applyMomenceTruth(leads: Lead[], momence: MomenceLead[], loadedH
       converted: false, won: isWonStage(m.stageName), tried: false, retained: false, followUpCount: 0, firstFollowUp: null,
       daysToConversion: null, daysToFirstFollowUp: null, rowIndex: -1, issues: ["Not yet in leads sheet"], enriched: false, crossSheetFlags: [],
     };
-    stub.studio = resolveStudio(stub, byAssociate);
+    const sibling = [m.memberId && `m:${m.memberId}`, m.phone && `p:${m.phone}`, m.email && `e:${m.email}`]
+      .map((k) => (k ? sheetStudio.get(k) : undefined)).find(Boolean);
+    if (sibling) stub.center = sibling;
+    stub.studio = sibling ?? resolveStudio(stub, byAssociate);
     leads.push(stub);
   }
 }

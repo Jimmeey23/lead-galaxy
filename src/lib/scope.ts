@@ -69,6 +69,16 @@ export function resolveStudio(
   return UNASSIGNED_STUDIO(lead.hostId === "33905" ? "Bengaluru" : "Mumbai");
 }
 
+/** Studio a person attends or buys at most, from location → count tallies (unrecognised locations ignored). */
+export function studioFromLocations(...tallies: Record<string, number>[]): string | null {
+  const counts = new Map<string, number>();
+  for (const t of tallies) for (const [loc, n] of Object.entries(t)) {
+    const studio = studioFromCenter(loc);
+    if (studio) counts.set(studio, (counts.get(studio) ?? 0) + n);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+
 export const isKnownStudio = (s: string) => KNOWN.has(s);
 
 /* ------------------------------- Stage groups ------------------------------ */

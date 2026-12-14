@@ -1,6 +1,6 @@
 import { firstConversionSale, CONVERSION_RULE_VERSION, isWonStage } from "./conversion";
 import { resolveMomenceHost } from "./momence-host";
-import { associateStudioMap, canonicalStageLabel, isWebsiteSource, resolveStudio, stageGroup } from "./scope";
+import { associateStudioMap, canonicalStageLabel, isKnownStudio, isWebsiteSource, resolveStudio, stageGroup, studioFromLocations } from "./scope";
 import type { Lead } from "./types";
 
 const SHEET_ID =
@@ -312,9 +312,13 @@ export function enrichWithCrossSheet(
   let totalLtv = 0;
   let totalVisits = 0;
   for (const l of leads) {
-    // Member ID is the only join key for Sales and Check-ins (no email fallback).
-    const sale = l.memberId ? sales.get(l.memberId) ?? null : null;
-    const chk = l.memberId ? checkins.get(l.memberId) ?? null : null;
+    // Member ID is the primary join key for Sales and Check-ins; email is the fallback
+    // when the lead has no Member ID or that Member ID has no rows.
+    const email = (l.email ?? "").trim().toLowerCase();
+    const viaEmail = email.includes("@") ? `email:${email}` : "";
+    const sale = (l.memberId ? sales.get(l.memberId) : undefined) ?? (viaEmail ? sales.get(viaEmail) : undefined) ?? null;
+    const chk = (l.memberId ? checkins.get(l.memberId) : undefined) ?? (viaEmail ? checkins.get(viaEmail) : undefined) ?? null;
+    l.joinedBy = sale || chk ? (l.memberId && (sales.has(l.memberId) || checkins.has(l.memberId)) ? "Member ID" : "Email") : null;
 
     // preserve raw
     l.rawLtv = l.ltv;
@@ -332,7 +336,7 @@ export function enrichWithCrossSheet(
       ? memberCheckins.checkedInDates.filter((date) => date >= l.createdAt!).sort()[0] : undefined;
     const trialVisits = memberCheckins?.checkedInMemberships?.filter((visit) => visit.date === visitDate) ?? [];
     const trialMembershipNames = trialVisits.flatMap((visit) => visit.names);
-    const qualifying = firstConversionSale(l.memberId, l.createdAt, memberSales?.conversionSales ?? [], trialMembershipNames, visitDate ?? null);
+    const qualifying = firstConversionSale(memberSales?.memberId || memberSales?.email || "", l.createdAt, memberSales?.conversionSales ?? [], trialMembershipNames, visitDate ?? null);
     l.converted = !!qualifying;
     l.conversionStatus = qualifying ? "Converted" : "Not Converted";
     l.convertedAt = qualifying?.date ?? null;
@@ -347,6 +351,11 @@ export function enrichWithCrossSheet(
       const twoForOne = trialMembershipNames.some(isTwoForOne);
       l.retained = !!visitDate && visitsFromTrial >= (twoForOne ? 3 : 2);
       l.retentionStatus = l.retained ? "Retained" : visitDate ? "Not Retained" : "No Trial";
+    }
+    // No recognised centre: use the studio this person attends / buys at most.
+    if (!isKnownStudio(l.studio)) {
+      const studio = studioFromLocations(chk?.byLocation ?? {}, Object.fromEntries(Object.entries(sale?.byLocation ?? {}).map(([k, v]) => [k, v.purchases])));
+      if (studio) { l.studio = studio; if (l.center === "Unassigned") l.center = studio; }
     }
     l.ltv = 0; l.purchases = 0; l.lifetimeLtv = 0; l.visits = 0;
     if (!sale && !chk) continue;
@@ -440,7 +449,7 @@ async function doFetch() {
     const cs = await crossSheetPromise;
     const { enrichedCount, totalLtv, totalVisits } = enrichWithCrossSheet(leads, cs.sales, cs.checkins, cs.checkinsAvailable);
  if (!cs.checkinsAvailable) enrichmentError = "Check-ins source unavailable; Trial Completed is unverified. Eligible sales conversion remains verified.";
-    const matchedLeads = leads.filter((l) => l.memberId && cs.sales.has(l.memberId)).length;
+    const matchedLeads = leads.filter((l) => l.joinedBy).length;
     crossSheetMeta = {
       salesRows: cs.stats.salesRows,
       checkinRows: cs.stats.checkinRows,

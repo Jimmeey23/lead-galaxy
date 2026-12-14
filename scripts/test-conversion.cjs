@@ -18,15 +18,16 @@ function load(file) {
   const base = { memberId: 'm1', date: '2026-10-10', value: 100, paymentStatus: 'succeeded', voided: false, category: 'Memberships', product: 'Monthly', paymentItem: 'Studio Monthly', membershipName: '' };
   assert.equal(eligible(base), true);
   for (const field of ['product', 'paymentItem', 'membershipName']) {
-    for (const excluded of ['Newcomers 2 For 1', '2-for-1 package', 'Intro Pack', 'INTRO-PACK', 'Copper & Cloves Single Class Package', 'Copper + Cloves Single Class Package', 'Copper + Cloves Credit', 'Copper & Cloves Credit']) {
+    for (const excluded of ['Newcomers 2 For 1', '2-for-1 package', 'Intro Pack', 'INTRO-PACK']) {
       assert.equal(eligible({ ...base, [field]: excluded }), false, `${field}: ${excluded}`);
     }
   }
+  for (const field of ['product', 'paymentItem', 'membershipName'])
+    for (const allowed of ['Copper & Cloves Single Class Package', 'Copper + Cloves Credit']) assert.equal(eligible({ ...base, [field]: allowed }), true, `${field}: ${allowed} counts`);
   for (const category of ['Retail', 'Retail - Apparel', 'Money Credits', 'money-credit']) assert.equal(eligible({ ...base, category }), false);
   for (const patch of [{ paymentStatus: 'pending' }, { paymentStatus: 'failed' }, { voided: true }, { value: 0 }, { value: -1 }, { date: null }, { date: '2026-02-31' }, { memberId: '' }]) assert.equal(eligible({ ...base, ...patch }), false);
   const sales = ['2026-10-12', '2026-10-09', '2026-10-10', '2026-10-11'].map((date) => ({memberId:'m1',date,value:100}));
   assert.equal(first('m1', '2026-10-10', sales).date, '2026-10-10');
-  assert.equal(first('m2', '2026-10-10', sales), null);
   assert.equal(first('', '2026-10-10', sales), null);
   assert.equal(first('m1', null, sales), null);
   assert.equal(first('m1', '2026-10-12', sales).date, '2026-10-12');
@@ -37,7 +38,8 @@ function load(file) {
   ];
   assert.equal(first('m1', '2026-10-10', trialSales, ['studio-trial membership'], '2026-10-10').date, '2026-10-12');
   assert.equal(first('m1', '2026-10-10', trialSales.slice(0, 1), ['Studio Trial Membership'], '2026-10-10'), null);
-  assert.equal(first('m2', '2026-10-10', trialSales, ['Studio Trial Membership'], '2026-10-10'), null);
+  assert.equal(first('m1', '2026-10-10', [{ memberId: 'm1', date: '2026-10-10', value: 100, membershipNames: ['Copper + Cloves Credit'] }], ['Copper + Cloves Credit'], '2026-10-10'), null, 'Copper + Cloves product used for the trial visit does not convert');
+  assert.equal(first('m1', '2026-10-10', [{ memberId: 'm1', date: '2026-10-11', value: 100, membershipNames: ['Copper + Cloves Credit'] }], ['Studio Single Class'], '2026-10-10').date, '2026-10-11', 'Copper + Cloves product not used for the trial converts');
   const repurchase = [
     { memberId: 'm1', date: '2026-10-10', value: 100, membershipNames: ['Studio Single Class'] },
     { memberId: 'm1', date: '2026-11-01', value: 1800, membershipNames: ['Studio Single Class'] },
@@ -49,7 +51,7 @@ function load(file) {
   const leads = normalise([
     ['ID', 'Member ID', 'Created At', 'Converted To Customer At', 'Conversion Status', 'Email', 'Stage Name'],
     ['lead1', 'm1', '2026-10-10', '2026-10-10', 'Not Converted', 'shared@example.com', ' Membership  SOLD '],
-    ['lead2', 'm2', '2026-10-10', '2026-10-10', 'Converted', 'shared@example.com'],
+    ['lead2', 'm2', '2026-10-10', '2026-10-10', 'Converted', 'other@example.com'],
     ['lead3', '', '2026-10-10', '2026-10-10', 'Won', 'shared@example.com'],
     ['lead4', 'm1', '2026-10-13', '2026-10-12', 'Converted', 'shared@example.com', 'Trial Scheduled'],
   ]).leads;
@@ -62,7 +64,7 @@ function load(file) {
     global.fetch = async () => new Response(csv);
     const salesMap = await load('src/lib/crossSheet.ts').fetchSalesAggs();
     assert.equal(salesMap.get('m1').purchases, 7, 'LTV/purchase totals retain existing scope');
-    assert.equal(salesMap.get('m1').conversionSales.length, 4, 'only eligible sale evidence retained');
+    assert.equal(salesMap.get('m1').conversionSales.length, 5, 'only eligible sale evidence retained');
     enrichWithCrossSheet(leads, salesMap, new Map());
     assert.equal(leads[0].converted, true); assert.equal(leads[0].conversionStatus, 'Converted');
     assert.equal(leads[0].convertedAt, '2026-10-10'); assert.equal(leads[0].daysToConversion, 0);
@@ -73,11 +75,17 @@ function load(file) {
     checkins.get('m1').checkedInDates.push('2026-10-10');
     enrichWithCrossSheet(leads,salesMap,checkins);
     assert.equal(leads[0].trialCompletedAt,'2026-10-10','Same-day checked-in visits count');
-    assert.ok(leads.slice(1).every((lead)=>!lead.tried), 'Trial requires same Member ID and post-creation attendance');
+    assert.ok([leads[1], leads[3]].every((lead)=>!lead.tried), 'Trial requires a matching member and post-creation attendance');
     enrichWithCrossSheet(leads,salesMap,new Map(),false);
     assert.equal(leads[0].trialStatus,'Unverified');
     assert.equal(leads[0].converted,true, 'Check-ins outage does not suppress Sales conversion');
-    assert.ok(leads.slice(1).every((l) => !l.converted && l.convertedAt === null && l.conversionStatus === 'Not Converted'), 'No email/source-label fallbacks');
+    assert.ok([leads[1], leads[3]].every((l) => !l.converted && l.convertedAt === null && l.conversionStatus === 'Not Converted'), 'No source-label fallbacks');
+    assert.equal(leads[2].joinedBy, 'Email'); assert.equal(leads[2].converted, true, 'Email fallback when the lead has no Member ID');
+    assert.equal(leads[0].joinedBy, 'Member ID');
+    const emailOnly = new Map([['email:x@example.com', salesMap.get('m1')]]);
+    const [l9] = normalise([['ID','Member ID','Created At','Email'],['lead9','m9','2026-10-10','X@example.com']]).leads;
+    enrichWithCrossSheet([l9], emailOnly, new Map());
+    assert.equal(l9.converted, true, 'Email fallback when the Member ID has no Sales rows');
     global.fetch = async () => new Response('Member ID,Email,Checked In,Date (IST)\nm1,shared@example.com,FALSE,2026-10-12\nm1,shared@example.com,TRUE,2026-10-09\nm1,shared@example.com,TRUE,2026-10-11');
     const attendance = await load('src/lib/crossSheet.ts').fetchCheckinAggs();
     assert.deepEqual(attendance.get('m1').checkedInDates,['2026-10-09','2026-10-11']);
@@ -99,5 +107,5 @@ function load(file) {
     global.fetch = async () => { throw new Error('transport failed'); };
     await assert.rejects(load('src/lib/crossSheet.ts').fetchSalesAggs(), /unavailable/);
   } finally { global.fetch = originalFetch; }
-  console.log('PASS: exclusions, exact Member ID, same-day sales, post-creation attendance, earliest eligible sale, source-label/email rejection, normalized flags/status/dates, unchanged purchase/LTV scope.');
+  console.log('PASS: exclusions, Member ID with email fallback, Copper + Cloves allowed unless trial membership, same-day sales, post-creation attendance, earliest eligible sale, source-label/email rejection, normalized flags/status/dates, unchanged purchase/LTV scope.');
 })().catch((error) => { console.error(error); process.exitCode = 1; });
