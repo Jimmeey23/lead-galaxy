@@ -121,6 +121,8 @@ function load(file) {
     enrichWithCrossSheet([blr, mum], s11, c11);
     assert.equal(blr.converted, true, 'Bengaluru: 2-for-1 after first trial converts'); assert.equal(blr.convertedAt, '2026-11-12');
     assert.equal(mum.converted, false, 'Mumbai: 2-for-1 never converts');
+    mum.hostId = '33905'; enrichWithCrossSheet([mum], s11, c11);
+    assert.equal(mum.converted, false, 'Mumbai studio in the Bengaluru Momence account: 2-for-1 still excluded');
     enrichWithCrossSheet([blr], s11, new Map());
     assert.equal(blr.converted, false, 'Bengaluru: 2-for-1 with no prior trial class does not convert');
     c11.get('m11').checkedInDates = ['2026-11-12']; c11.get('m11').checkedInMemberships = [{ date: '2026-11-12', names: ['Studio Newcomer 2 for 1'] }];

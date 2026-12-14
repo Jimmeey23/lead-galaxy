@@ -343,7 +343,8 @@ export function enrichWithCrossSheet(
     const introDate = memberCheckins?.checkedInDates.length ? [...memberCheckins.checkedInDates].sort()[0] : null;
     const introNames = introDate ? (memberCheckins?.checkedInMemberships ?? []).filter((v) => v.date === introDate).flatMap((v) => v.names) : [];
     const qualifying = firstConversionSale(memberSales?.memberId || memberSales?.email || "", l.createdAt, memberSales?.conversionSales ?? [], introNames, introDate,
-      { bengaluru: l.hostId === MOMENCE_HOSTS.bengaluru || BENGALURU_STUDIOS.has(l.studio) });
+      // Studio decides the city; the Momence account only when the studio is unknown (Mumbai leads can live in the Bengaluru account).
+      { bengaluru: isKnownStudio(l.studio) ? BENGALURU_STUDIOS.has(l.studio) : l.hostId === MOMENCE_HOSTS.bengaluru });
     l.converted = !!qualifying;
     l.conversionStatus = qualifying ? "Converted" : "Not Converted";
     l.convertedAt = qualifying?.date ?? null;

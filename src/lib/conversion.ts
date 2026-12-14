@@ -1,5 +1,5 @@
 /** Canonical lead conversion: Member ID (email fallback) + eligible sale on or after creation day. */
-export const CONVERSION_RULE_VERSION = "member-or-email-eligible-sale-v9";
+export const CONVERSION_RULE_VERSION = "member-or-email-eligible-sale-v10";
 export const CONVERSION_DEFINITION = "Converted only when the same Member ID (or, failing that, the same email) has a succeeded, non-voided, positive-value sale on or after the lead creation date. Excludes the purchase that paid for the trial-completing visit (same membership bought on or before that visit; later repurchases count), retail, money-credit products, 2-for-1 (except in Bengaluru, where a 2-for-1 bought on or after the first trial class counts) and Intro Pack. Copper + Cloves Single Class Package and Copper + Cloves Credit count unless they are the membership used for the trial visit. Source conversion labels/dates do not establish conversion; same-day purchases qualify.";
 
 export type ConversionSale = { memberId: string; date: string; value: number; membershipNames?: string[]; /** 2-for-1 purchase: converts only in Bengaluru, after the intro visit. */ twoForOne?: boolean };
