@@ -1,6 +1,7 @@
 import { firstConversionSale, CONVERSION_RULE_VERSION, isWonStage } from "./conversion";
 import { resolveMomenceHost } from "./momence-host";
-import { associateStudioMap, canonicalStageLabel, isKnownStudio, isWebsiteSource, resolveStudio, stageGroup, studioFromLocations } from "./scope";
+import { MOMENCE_HOSTS } from "./momence-host";
+import { associateStudioMap, STUDIOS, canonicalStageLabel, isKnownStudio, isWebsiteSource, resolveStudio, stageGroup, studioFromLocations } from "./scope";
 import type { Lead } from "./types";
 
 const SHEET_ID =
@@ -341,7 +342,8 @@ export function enrichWithCrossSheet(
     // bought a pack used on their first post-lead visit has converted with that pack.
     const introDate = memberCheckins?.checkedInDates.length ? [...memberCheckins.checkedInDates].sort()[0] : null;
     const introNames = introDate ? (memberCheckins?.checkedInMemberships ?? []).filter((v) => v.date === introDate).flatMap((v) => v.names) : [];
-    const qualifying = firstConversionSale(memberSales?.memberId || memberSales?.email || "", l.createdAt, memberSales?.conversionSales ?? [], introNames, introDate);
+    const qualifying = firstConversionSale(memberSales?.memberId || memberSales?.email || "", l.createdAt, memberSales?.conversionSales ?? [], introNames, introDate,
+      { bengaluru: l.hostId === MOMENCE_HOSTS.bengaluru || BENGALURU_STUDIOS.has(l.studio) });
     l.converted = !!qualifying;
     l.conversionStatus = qualifying ? "Converted" : "Not Converted";
     l.convertedAt = qualifying?.date ?? null;
@@ -403,6 +405,7 @@ export function enrichWithCrossSheet(
   return { enrichedCount, totalLtv, totalVisits };
 }
 
+const BENGALURU_STUDIOS = new Set<string>([STUDIOS.kenkere, STUDIOS.copper, STUDIOS.plash]);
 const isTwoForOne = (name: string) => /\b2\s*for\s*1\b/.test(name.toLowerCase().replace(/[^a-z0-9]+/g, " "));
 
 async function fetchWithRetry(url: string, tries = 3): Promise<string> {

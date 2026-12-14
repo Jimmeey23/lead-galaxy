@@ -134,10 +134,11 @@ export async function fetchSalesAggs(): Promise<Map<string, SaleAgg>> {
     for (const key of keys) {
     const agg = getAgg(key, mid, email);
     agg.raw++;
-    if (isEligibleConversionSale({ memberId: mid || email, date, value: val, paymentStatus: status, voided,
+    const saleInput = { memberId: mid || email, date, value: val, paymentStatus: status, voided,
       category: cleanStr(row[iCategory]), product: cleanStr(row[iProduct]),
-      paymentItem: cleanStr(row[iPayItem]), membershipName: cleanStr(row[iMembership]) })) {
-      agg.conversionSales.push({ memberId: mid || email, date: date!, value: val!,
+      paymentItem: cleanStr(row[iPayItem]), membershipName: cleanStr(row[iMembership]) };
+    if (isEligibleConversionSale(saleInput, { allowTwoForOne: true })) {
+      agg.conversionSales.push({ memberId: mid || email, date: date!, value: val!, twoForOne: !isEligibleConversionSale(saleInput),
         membershipNames: [cleanStr(row[iMembership]), cleanStr(row[iProduct]), cleanStr(row[iPayItem])].filter((name) => !!name && name !== "-") });
     }
     if (isSucceeded) {

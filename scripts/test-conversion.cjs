@@ -64,7 +64,7 @@ function load(file) {
     global.fetch = async () => new Response(csv);
     const salesMap = await load('src/lib/crossSheet.ts').fetchSalesAggs();
     assert.equal(salesMap.get('m1').purchases, 7, 'LTV/purchase totals retain existing scope');
-    assert.equal(salesMap.get('m1').conversionSales.length, 5, 'only eligible sale evidence retained');
+    assert.equal(salesMap.get('m1').conversionSales.length, 6, 'only eligible sale evidence retained');
     enrichWithCrossSheet(leads, salesMap, new Map());
     assert.equal(leads[0].converted, true); assert.equal(leads[0].conversionStatus, 'Converted');
     assert.equal(leads[0].convertedAt, '2026-10-10'); assert.equal(leads[0].daysToConversion, 0);
@@ -111,6 +111,21 @@ function load(file) {
     enrichWithCrossSheet([sanaya], s10, c10);
     assert.equal(sanaya.converted, true, 'Pre-lead trial: first post-lead pack purchase converts');
     assert.equal(sanaya.convertedAt, '2026-11-23');
+    // Bengaluru: 2-for-1 bought after the first trial class converts (Aparna C / Priyanshi Mahesh pattern); Mumbai does not.
+    const mk = (id, host) => normalise([['ID','Member ID','Created At','Center'],[id,'m11','2026-11-02', host === 'b' ? 'Kenkere House, Bengaluru' : 'Supreme HQ, Bandra']]).leads[0];
+    const s11 = new Map([['m11', { memberId: 'm11', email: '', purchases: 2, ltv: 0, firstSale: null, lastSale: null, byLocation: {}, raw: 2, succeeded: [],
+      conversionSales: [{ memberId: 'm11', date: '2026-11-12', value: 1417.5, membershipNames: ['Studio Newcomer 2 for 1'], twoForOne: true }] }]]);
+    const c11 = new Map([['m11', { memberId: 'm11', email: '', checkedInDates: ['2026-11-07', '2026-11-14'], visits: 2, byLocation: {},
+      checkedInMemberships: [{ date: '2026-11-07', names: ['New Client Intro Pack'] }, { date: '2026-11-14', names: ['Studio Newcomer 2 for 1'] }] }]]);
+    const blr = mk('lead11', 'b'), mum = mk('lead12', 'm');
+    enrichWithCrossSheet([blr, mum], s11, c11);
+    assert.equal(blr.converted, true, 'Bengaluru: 2-for-1 after first trial converts'); assert.equal(blr.convertedAt, '2026-11-12');
+    assert.equal(mum.converted, false, 'Mumbai: 2-for-1 never converts');
+    enrichWithCrossSheet([blr], s11, new Map());
+    assert.equal(blr.converted, false, 'Bengaluru: 2-for-1 with no prior trial class does not convert');
+    c11.get('m11').checkedInDates = ['2026-11-12']; c11.get('m11').checkedInMemberships = [{ date: '2026-11-12', names: ['Studio Newcomer 2 for 1'] }];
+    enrichWithCrossSheet([blr], s11, c11);
+    assert.equal(blr.converted, false, 'Bengaluru: 2-for-1 that paid for the first trial class does not convert');
     global.fetch = async () => new Response('unexpected,headers\n1,2');
     await assert.rejects(load('src/lib/crossSheet.ts').fetchSalesAggs(), /schema changed/);
     global.fetch = async () => { throw new Error('transport failed'); };

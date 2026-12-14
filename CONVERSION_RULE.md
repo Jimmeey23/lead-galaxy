@@ -1,6 +1,6 @@
 # Lead conversion rule
 
-Version: `member-or-email-eligible-sale-v8`
+Version: `member-or-email-eligible-sale-v9`
 
 A lead is Converted only if at least one Sales row meets all of these conditions:
 
@@ -9,7 +9,7 @@ A lead is Converted only if at least one Sales row meets all of these conditions
 3. Payment Date is on a calendar date on or after the lead's Created At date. Same-day purchases qualify.
 4. The purchase is not Retail or a Money Credits product.
 5. The sale is not the purchase that paid for the member's intro visit: their first-ever checked-in visit (same membership name bought on or before that visit). Later repurchases of the same membership count. A member who trialled before the lead was created converts with a pack bought afterwards, even if that pack paid for their first post-lead visit.
-6. The membership/product name does not contain 2 For 1 or Intro Pack. Matching ignores case and normalizes whitespace, punctuation, hyphens, `&`, and `+`. Copper + Cloves Single Class Package and Copper + Cloves Credit count as conversions unless they are the membership used for the trial visit (rule 5).
+6. The membership/product name does not contain 2 For 1 or Intro Pack. **Bengaluru exception:** for Bengaluru leads (Momence host 33905, or a Kenkere / Copper + Cloves / Plash studio), a 2 For 1 bought on or after the member's first trial class counts, unless it paid for that first class. Matching ignores case and normalizes whitespace, punctuation, hyphens, `&`, and `+`. Copper + Cloves Single Class Package and Copper + Cloves Credit count as conversions unless they are the membership used for the trial visit (rule 5).
 
 Name/category checks use Cleaned Category, Cleaned Product, Payment Item and Sec. Membership Name. At implementation, Sec. Membership Name is blank (`-`) throughout the current source, so Payment Item and Cleaned Product supply the product identity. Money-credit products are excluded; use of money credits as payment tender does not itself exclude an otherwise eligible membership purchase.
 
