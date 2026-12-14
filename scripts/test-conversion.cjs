@@ -102,6 +102,15 @@ function load(file) {
     salesMap.get('m1').conversionSales.push({ memberId: 'm1', date: '2026-10-12', value: 500, membershipNames: ['Annual'] });
     enrichWithCrossSheet(leads, salesMap, trialAttendance);
     assert.equal(leads[0].convertedAt, '2026-10-12', 'A different eligible membership can establish conversion');
+    // Trialled on 2 For 1 before the lead; 8-class pack bought on lead day and used that day converts.
+    const [sanaya] = normalise([['ID','Member ID','Created At'],['lead10','m10','2026-11-23']]).leads;
+    const s10 = new Map([['m10', { memberId: 'm10', email: '', purchases: 2, ltv: 0, firstSale: null, lastSale: null, byLocation: {}, raw: 2, succeeded: [],
+      conversionSales: [{ memberId: 'm10', date: '2026-11-23', value: 13125, membershipNames: ['Studio 8 Class Package'] }] }]]);
+    const c10 = new Map([['m10', { memberId: 'm10', email: '', checkedInDates: ['2026-11-16', '2026-11-20', '2026-11-23'], visits: 3, byLocation: {},
+      checkedInMemberships: [{ date: '2026-11-16', names: ['Newcomers 2 For 1'] }, { date: '2026-11-20', names: ['Newcomers 2 For 1'] }, { date: '2026-11-23', names: ['Studio 8 Class Package'] }] }]]);
+    enrichWithCrossSheet([sanaya], s10, c10);
+    assert.equal(sanaya.converted, true, 'Pre-lead trial: first post-lead pack purchase converts');
+    assert.equal(sanaya.convertedAt, '2026-11-23');
     global.fetch = async () => new Response('unexpected,headers\n1,2');
     await assert.rejects(load('src/lib/crossSheet.ts').fetchSalesAggs(), /schema changed/);
     global.fetch = async () => { throw new Error('transport failed'); };

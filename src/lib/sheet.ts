@@ -336,7 +336,12 @@ export function enrichWithCrossSheet(
       ? memberCheckins.checkedInDates.filter((date) => date >= l.createdAt!).sort()[0] : undefined;
     const trialVisits = memberCheckins?.checkedInMemberships?.filter((visit) => visit.date === visitDate) ?? [];
     const trialMembershipNames = trialVisits.flatMap((visit) => visit.names);
-    const qualifying = firstConversionSale(memberSales?.memberId || memberSales?.email || "", l.createdAt, memberSales?.conversionSales ?? [], trialMembershipNames, visitDate ?? null);
+    // The purchase that paid for the member's intro visit is excluded. The intro visit is the member's
+    // first-ever check-in: a member who trialled before the lead was created (e.g. on a 2 For 1) and then
+    // bought a pack used on their first post-lead visit has converted with that pack.
+    const introDate = memberCheckins?.checkedInDates.length ? [...memberCheckins.checkedInDates].sort()[0] : null;
+    const introNames = introDate ? (memberCheckins?.checkedInMemberships ?? []).filter((v) => v.date === introDate).flatMap((v) => v.names) : [];
+    const qualifying = firstConversionSale(memberSales?.memberId || memberSales?.email || "", l.createdAt, memberSales?.conversionSales ?? [], introNames, introDate);
     l.converted = !!qualifying;
     l.conversionStatus = qualifying ? "Converted" : "Not Converted";
     l.convertedAt = qualifying?.date ?? null;
