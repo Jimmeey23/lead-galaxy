@@ -2,7 +2,7 @@ import { CONVERSION_RULE_VERSION, CONVERSION_DEFINITION } from "@/lib/conversion
 import { NextResponse } from "next/server";
 import { getLeads } from "@/lib/sheet";
 import { applyFilters, comparisonRange, inScope, resolveRange, todayIST } from "@/lib/filters";
-import { adKey, STAGE_GROUPS, WEBSITE_SCOPE_LABEL } from "@/lib/scope";
+import { adKey, STAGE_GROUPS, ALL_SOURCES_SCOPE_LABEL } from "@/lib/scope";
 import { reconcile } from "@/lib/reconcile";
 import {
   buildInsights,
@@ -198,7 +198,7 @@ export async function POST(req: Request) {
       error: cache.error,
       crossSheet: cache.crossSheet ?? null,
       cadence: cadenceConfig,
-      scope: WEBSITE_SCOPE_LABEL,
+      scope: ALL_SOURCES_SCOPE_LABEL,
       momence: mom ? { hosts: mom.hosts, missing: mom.missing, errors: mom.errors, fetchedAt: mom.fetchedAt } : null,
     },
     studioSummary: studioStageSummary(rows),

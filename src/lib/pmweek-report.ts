@@ -2,7 +2,7 @@ import type { Lead } from "./types";
 import type { PlatformAdRow } from "./ads/meta";
 import type { Submission } from "./ads/backend";
 import { phone10 } from "./ads/backend";
-import { inScope } from "./filters";
+import { inWebsiteScope } from "./filters";
 import { adKey, STUDIO_ORDER, studioFromCenter } from "./scope";
 import { studioStageSummary, type StudioStageRow } from "./metrics";
 
@@ -85,7 +85,7 @@ export function buildPmWeekReport(input: {
   // Distinct leads, all sources (needed to explain "different source"/"different period").
   const seen = new Set<string>();
   const all = input.leads.filter((l) => (seen.has(l.id) ? false : (seen.add(l.id), true)));
-  let weekLeads = all.filter((l) => inScope(l) && inWeek(l.createdAt));
+  let weekLeads = all.filter((l) => inWebsiteScope(l) && inWeek(l.createdAt));
   const weekIds = new Set(weekLeads.map((l) => l.id));
 
   // Platform ad lookups.

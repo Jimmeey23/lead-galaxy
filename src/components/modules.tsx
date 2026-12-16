@@ -532,7 +532,7 @@ export function QualityModule({ a }: { a: Analytics }) {
             ["Total Leads", "Count of distinct, valid lead IDs within the active filtered population."],
             ["Conversion Rate (Sales-truth)", CONVERSION_DEFINITION],
             ["Won", "Stage Name equals Membership Sold (ignoring case and extra whitespace). Won is distinct from eligible paid conversion."],
-            ["Scope", "Website leads only: any source containing “Website” except “Website Form”. Momence is the source of truth for lead count, created date (IST), source and stage."],
+            ["Scope", "All lead sources. (PM Week alone is limited to Website sources, excluding “Website Form”.) Momence is the source of truth for lead count, created date (IST), source and stage."],
             ["Sales since lead (LTV)", "Sum of succeeded, non-voided sales on/after the lead created date, joined on Member ID only."],
             ["Visits (Check-ins truth)", "Count of Checked In = TRUE rows for that Member ID joined from the Check-ins sheet."],
             ["Trial Status (Check-ins truth)", "Trial Completed requires a Checked In = TRUE visit for the exact Member ID on or after lead creation; source trial labels and email matches do not qualify."],

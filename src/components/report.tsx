@@ -14,7 +14,7 @@ import type { FilterState } from "@/lib/types";
 const STAGES = ["New / Contacted", "Trial Scheduled", "Trial Completed", "Membership Sold", "Lost / Not Interested", "Unresponsive"];
 
 const TIPS: Record<string, string> = {
-  Leads: "Website leads created in the period (Momence created date, IST). Momence is the source of truth.",
+  Leads: "Leads created in the period (Momence created date, IST). Momence is the source of truth.",
   "New / Contacted": "Intro message, calls, info shared, callbacks — not yet booked a trial.",
   "Trial Scheduled": "Trial scheduled or rescheduled.",
   "Trial Completed": "Stage shows trial completed (incl. post-trial follow-up variants).",
@@ -62,7 +62,7 @@ export function StudioStageTable({ summary, range, scope, momenceOk, recon, dril
   };
   return (
     <Card
-      title={`Website leads by studio · ${period}`}
+      title={`Leads by studio · ${period}`}
       subtitle={<>{scope} · {momenceOk ? "Lead counts, dates, source and stage from Momence (source of truth)" : "Momence API not connected — counts from leads sheet, unreconciled"} · click any number to see the leads</>}
       actions={momenceOk ? <Chip tone="positive">Momence ✓</Chip> : <Chip tone="warning">Sheet only</Chip>}
       padded={false}
@@ -156,7 +156,7 @@ export function AdCreativeTable({ ads, drill }: { ads: AdRow[]; drill: DrillFn }
   return (
     <Card
       title="Ad creative performance"
-      subtitle={`Website leads grouped by Meta ad (ad ID detected in UTM content/term/campaign, else ad name in UTM content).${untagged ? ` ${num(untagged.leads)} leads carry no ad tag — set utm_content={{ad.id}} in Meta URL parameters.` : ""}${configured === false ? " Thumbnails need META_ACCESS_TOKEN." : ""}`}
+      subtitle={`Leads grouped by Meta ad (ad ID detected in UTM content/term/campaign, else ad name in UTM content).${untagged ? ` ${num(untagged.leads)} leads carry no ad tag — set utm_content={{ad.id}} in Meta URL parameters.` : ""}${configured === false ? " Thumbnails need META_ACCESS_TOKEN." : ""}`}
       padded={false}
     >
       <div className="max-h-[560px] overflow-auto">

@@ -125,8 +125,10 @@ function leadDate(l: Lead, dim: FilterState["dateDimension"]): string | null {
   return l.createdAt;
 }
 
-/** Website scope, Momence-truth membership. Every report path goes through this. */
-export const inScope = (l: Lead) => l.website && !l.momenceMissing;
+/** App-wide scope: all sources, Momence-truth membership. Every report path goes through this. */
+export const inScope = (l: Lead) => !l.momenceMissing;
+/** PM Week scope: website sources only (plus Momence-truth membership). */
+export const inWebsiteScope = (l: Lead) => l.website && inScope(l);
 
 const inSet = (sel: string[] | undefined, v: string) => !sel?.length || sel.includes(v);
 
@@ -229,7 +231,7 @@ export function applyFilters(
   return leads.filter((l) => {
     // One row per lead ID everywhere (first occurrence wins).
     if (seenIds.has(l.id)) return false;
-    // Locked reporting scope: website sources only; leads Momence does not have are excluded.
+    // Reporting scope: all sources; leads Momence does not have are excluded.
     if (!inScope(l)) return false;
     if (range.from || range.to) {
       const d = leadDate(l, f.dateDimension);

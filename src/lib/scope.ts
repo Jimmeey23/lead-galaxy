@@ -11,6 +11,8 @@ const norm = (v: string) => v.normalize("NFKC").toLowerCase().replace(/\s+/g, " 
 
 export const WEBSITE_SCOPE_LABEL = "Website leads (all “Website…” sources except “Website Form”)";
 
+export const ALL_SOURCES_SCOPE_LABEL = "All lead sources";
+
 export function isWebsiteSource(sourceName: string): boolean {
   const s = norm(sourceName);
   return s.includes("website") && s !== "website form";
