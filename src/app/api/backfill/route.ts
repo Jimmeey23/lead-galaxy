@@ -10,7 +10,10 @@ export const maxDuration = 300;
  */
 export async function GET() {
   await getLeads();
-  const r = await runBackfill(240_000, true);
+  const start = Date.now();
+  // A sync may already be running the Momence-only pass in this instance: let it finish, then run the full pass.
+  const first = await runBackfill(200_000, true);
+  const r = Date.now() - start > 5_000 ? { ...(await runBackfill(Math.max(10_000, 250_000 - (Date.now() - start)), true)), earlier: first } : first;
   return NextResponse.json(r);
 }
 export const POST = GET;
