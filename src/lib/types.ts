@@ -34,6 +34,8 @@ export type Lead = {
   // derived
   /** Canonical studio (see scope.ts). */
   studio: string;
+  /** City of the studio: Bengaluru or Mumbai (Momence account when the studio is unknown). */
+  city: string;
   /** One of six reporting stage groups. */
   stageGroup: string;
   /** In website reporting scope. */
@@ -95,6 +97,7 @@ export type FilterState = {
   search?: string;
   center?: string[];
   studio?: string[];
+  city?: string[];
   stageGroup?: string[];
   associate?: string[];
   sourceName?: string[];

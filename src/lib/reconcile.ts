@@ -62,7 +62,7 @@ export function applyMomenceTruth(leads: Lead[], momence: MomenceLead[], loadedH
       center: "Unassigned", classType: "Unknown", hostId: m.hostId, status: "Unknown", channel: "Unknown", period: "",
       utmSource: "", utmMedium: "", utmCampaign: "", utmTerm: "", utmContent: "",
       purchases: null, ltv: null, visits: null, trialStatus: "Unverified", conversionStatus: "Unverified", retentionStatus: "Unknown",
-      studio: "", stageGroup: stageGroup(m.stageName), website: isWebsiteSource(m.sourceName),
+      studio: "", city: "", stageGroup: stageGroup(m.stageName), website: isWebsiteSource(m.sourceName),
       rawCreatedAt: null, momenceVerified: true, momenceMissing: false, inSheet: false,
       converted: false, won: isWonStage(m.stageName), tried: false, retained: false, followUpCount: 0, firstFollowUp: null,
       daysToConversion: null, daysToFirstFollowUp: null, rowIndex: -1, issues: ["Not yet in leads sheet"], enriched: false, crossSheetFlags: [],

@@ -87,6 +87,7 @@ const COLS: Col[] = [
   { key: "period", label: "Period", group: "Source & Attribution", width: 100 },
   { key: "associate", label: "Associate", group: "Ownership", width: 150 },
   { key: "center", label: "Center", group: "Ownership", width: 185 },
+  { key: "city", label: "City", group: "Ownership", width: 110 },
   { key: "hostId", label: "Host ID", group: "Ownership", width: 90 },
   { key: "classType", label: "Class Type", group: "Ownership", width: 120 },
   { key: "stageName", label: "Stage Name", group: "Funnel Status", width: 190 },
@@ -125,7 +126,7 @@ type Resp =
   | { mode: "flat"; total: number; page: number; pageSize: number; rows: Lead[]; summary: GroupNode["summary"] }
   | { mode: "grouped"; total: number; groups: GroupNode[]; summary: GroupNode["summary"] };
 
-const GROUPABLE = ["center", "associate", "sourceName", "channel", "stageName", "status", "conversionStatus", "trialStatus", "retentionStatus", "classType", "utmCampaign", "utmSource", "utmMedium"];
+const GROUPABLE = ["city", "center", "associate", "sourceName", "channel", "stageName", "status", "conversionStatus", "trialStatus", "retentionStatus", "classType", "utmCampaign", "utmSource", "utmMedium"];
 
 function InlineFU({ lead }: { lead: Lead }) {
   const [openIdx, setOpenIdx] = useState<number | null>(null);
@@ -330,7 +331,7 @@ export function LeadExplorer() {
                   <th className="px-4 py-2.5 text-left">Group</th><th className="px-3 py-2.5 text-right">Leads</th><th className="px-3 py-2.5 text-right">Converted</th><th className="px-3 py-2.5 text-right">Conv. rate</th><th className="px-3 py-2.5 text-right">Trials</th><th className="px-3 py-2.5 text-right">Purchases</th><th className="px-3 py-2.5 text-right">Total LTV</th><th className="px-3 py-2.5 text-right">Avg LTV</th><th className="px-3 py-2.5 text-right">Visits</th>
                 </tr>
               </thead>
-              <tbody>{data.groups.map((g) => <GroupRows key={g.path} node={g} fields={groupBy} note={Object.values(colFilters).some(Boolean) || aiFilter !== "all" ? " (column/AI filters not applied)" : ""} expanded={expanded} toggle={(p) => setExpanded((e) => (e.includes(p) ? e.filter((x) => x !== p) : [...e, p]))} onLead={setDetail} />)}</tbody>
+              <tbody>{data.groups.map((g) => <GroupRows key={g.path} node={g} fields={groupBy} note={Object.values(colFilters).some(Boolean) || aiFilter !== "all" ? " (column/AI filters not applied)" : ""} expanded={expanded} toggle={(p) => setExpanded((e) => (e.includes(p) ? e.filter((x) => x !== p) : [...e, p]))} onLead={setDetail} sel={{ selected, setSelected }} />)}</tbody>
               <tfoot><tr className="sticky bottom-0 z-10 border-t-2 font-semibold" style={{ background: "var(--surface-2)" }}>
                 <td className="px-4 py-2">Total</td>
                 {([["leads", num(data.summary.leads)], ["converted", num(data.summary.converted)], ["conversionRate", pctStr(data.summary.conversionRate)], ["trials", num(data.summary.trials)], ["purchases", num(data.summary.purchases)], ["ltv", inrCompact(data.summary.ltv)], ["avgLtv", inrCompact(data.summary.avgLtv)], ["visits", num(data.summary.visits)]] as const).map(([m, t]) => (
@@ -453,7 +454,8 @@ export function LeadExplorer() {
   );
 }
 
-function GroupRows({ node, fields, note, expanded, toggle, onLead }: { node: GroupNode; fields: string[]; note: string; expanded: string[]; toggle: (p: string) => void; onLead: (l: Lead) => void }) {
+type Sel = { selected: string[]; setSelected: React.Dispatch<React.SetStateAction<string[]>> };
+function GroupRows({ node, fields, note, expanded, toggle, onLead, sel }: { node: GroupNode; fields: string[]; note: string; expanded: string[]; toggle: (p: string) => void; onLead: (l: Lead) => void; sel: Sel }) {
   const open = expanded.includes(node.path);
   const parts = node.path.split("||");
   const where = Object.fromEntries(parts.map((v, i) => [fields[i], [v]])) as Partial<FilterState>;
@@ -475,13 +477,13 @@ function GroupRows({ node, fields, note, expanded, toggle, onLead }: { node: Gro
         <td className="num px-3 py-2 text-right">{c("avgLtv", inrCompact(node.summary.avgLtv))}</td>
         <td className="num px-3 py-2 text-right">{c("visits", num(node.summary.visits))}</td>
       </tr>
-      {open && node.children?.map((ch) => <GroupRows key={ch.path} node={ch} fields={fields} note={note} expanded={expanded} toggle={toggle} onLead={onLead} />)}
+      {open && node.children?.map((ch) => <GroupRows key={ch.path} node={ch} fields={fields} note={note} expanded={expanded} toggle={toggle} onLead={onLead} sel={sel} />)}
       {open && node.leads && (
         <tr><td colSpan={9} className="px-4 py-2" style={{ background: "var(--surface-2)" }}>
           <div className="max-h-72 overflow-auto rounded-xl border" style={{ background: "var(--surface)" }}>
-            <table className="w-full text-[12px]"><thead className="text-faint text-[10.5px] uppercase"><tr>{["Lead", "Created", "Stage", "Associate", "Conversion", "LTV"].map((h) => <th key={h} className="px-3 py-1.5 text-left">{h}</th>)}</tr></thead>
-              <tbody>{node.leads.map((l) => <tr key={l.id + l.rowIndex} className="cursor-pointer border-t hover:bg-[var(--surface-2)]" onClick={() => onLead(l)}><td className="px-3 py-1.5 font-medium">{l.fullName || l.id}</td><td className="num px-3 py-1.5">{fmtDate(l.createdAt)}</td><td className="px-3 py-1.5">{l.stageName}</td><td className="px-3 py-1.5">{l.associate}</td><td className="px-3 py-1.5">{l.conversionStatus}</td><td className="num px-3 py-1.5">{inr(l.ltv)}</td></tr>)}</tbody>
-              <tfoot><tr className="border-t-2 font-semibold"><td className="px-3 py-1.5" colSpan={5}>{c("leads", `Total · ${num(node.summary.leads)} leads`)}</td><td className="num px-3 py-1.5">{c("ltv", inr(node.summary.ltv))}</td></tr></tfoot>
+            <table className="w-full text-[12px]"><thead className="text-faint text-[10.5px] uppercase"><tr><th className="w-8 px-3 py-1.5"><input type="checkbox" aria-label="Select all leads in this group" checked={node.leads.length > 0 && node.leads.every((l) => sel.selected.includes(l.id))} onChange={(e) => { const ids = node.leads!.map((l) => l.id); sel.setSelected((s) => e.target.checked ? [...new Set([...s, ...ids])] : s.filter((x) => !ids.includes(x))); }} style={{ accentColor: "var(--accent)" }} /></th>{["Lead", "Created", "Stage", "Associate", "Conversion", "LTV"].map((h) => <th key={h} className="px-3 py-1.5 text-left">{h}</th>)}</tr></thead>
+              <tbody>{node.leads.map((l) => <tr key={l.id + l.rowIndex} className="cursor-pointer border-t hover:bg-[var(--surface-2)]" style={sel.selected.includes(l.id) ? { background: "var(--accent-soft)" } : undefined} onClick={() => onLead(l)}><td className="px-3 py-1.5" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${l.fullName || l.id}`} checked={sel.selected.includes(l.id)} onChange={() => sel.setSelected((s) => s.includes(l.id) ? s.filter((x) => x !== l.id) : [...s, l.id])} style={{ accentColor: "var(--accent)" }} /></td><td className="px-3 py-1.5 font-medium">{l.fullName || l.id}</td><td className="num px-3 py-1.5">{fmtDate(l.createdAt)}</td><td className="px-3 py-1.5">{l.stageName}</td><td className="px-3 py-1.5">{l.associate}</td><td className="px-3 py-1.5">{l.conversionStatus}</td><td className="num px-3 py-1.5">{inr(l.ltv)}</td></tr>)}</tbody>
+              <tfoot><tr className="border-t-2 font-semibold"><td className="px-3 py-1.5" colSpan={6}>{c("leads", `Total · ${num(node.summary.leads)} leads`)}</td><td className="num px-3 py-1.5">{c("ltv", inr(node.summary.ltv))}</td></tr></tfoot>
             </table>
             {node.leads.length >= 200 && <p className="text-faint px-3 py-1.5 text-[11px]">Showing the first 200 leads in this group.</p>}
           </div>
@@ -503,7 +505,7 @@ function BulkEditDrawer({ open, ids, onClose, onDone }: { open: boolean; ids: st
     const j = await res.json(); setLog(j.results ?? []); setRunning(false); onDone();
   };
   return (
-    <Drawer open={open} onClose={onClose} title={`Bulk edit ${ids.length} lead${ids.length === 1 ? "" : "s"}`} subtitle="Each record is pushed to Momence with an individual PUT request" footer={
+    <Drawer open={open} onClose={onClose} title={`Bulk edit ${ids.length} lead${ids.length === 1 ? "" : "s"}`} subtitle="Each lead gets its own Momence PUT request; accepted changes are then written to the PM leads sheet" footer={
       <div className="flex items-center justify-between"><span className="text-faint text-[11.5px]">{log.length ? `${log.filter((l) => l.ok).length} succeeded · ${log.filter((l) => !l.ok).length} failed` : "Only fields you fill in will be changed"}</span><Button variant="primary" size="sm" onClick={run} disabled={running || !Object.keys(patch).length}>{running ? "Pushing…" : `Apply to ${ids.length}`}</Button></div>
     }>
       <div className="space-y-3">

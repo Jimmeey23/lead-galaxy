@@ -138,6 +138,8 @@ function fieldValue(l: Lead, field: string): string | number | null {
       return l.center;
     case "studio":
       return l.studio;
+    case "city":
+      return l.city;
     case "stageGroup":
       return l.stageGroup;
     case "associate":
@@ -241,6 +243,7 @@ export function applyFilters(
     }
     if (!inSet(f.center, l.center)) return false;
     if (!inSet(f.studio, l.studio)) return false;
+    if (!inSet(f.city, l.city)) return false;
     if (!inSet(f.stageGroup, l.stageGroup)) return false;
     if (!inSet(f.associate, l.associate)) return false;
     if (!inSet(f.sourceName, l.sourceName)) return false;

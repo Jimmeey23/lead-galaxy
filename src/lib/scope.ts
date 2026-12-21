@@ -124,3 +124,14 @@ export function adKey(l: { utmContent: string; utmTerm: string; utmCampaign: str
   }
   return { key: l.utmContent || "(no ad tag)", adId: null };
 }
+
+const BENGALURU = new Set<string>([STUDIOS.kenkere, STUDIOS.copper, STUDIOS.plash]);
+const MUMBAI = new Set<string>([STUDIOS.supreme, STUDIOS.kwality]);
+/** City from the canonical studio; falls back to the Momence account (33905 Bengaluru, 13752 Mumbai). */
+export function cityOf(studio: string, hostId?: string): string {
+  if (BENGALURU.has(studio) || studio.startsWith("Bengaluru")) return "Bengaluru";
+  if (MUMBAI.has(studio) || studio.startsWith("Mumbai")) return "Mumbai";
+  if (hostId === "33905") return "Bengaluru";
+  if (hostId === "13752") return "Mumbai";
+  return "Unknown";
+}

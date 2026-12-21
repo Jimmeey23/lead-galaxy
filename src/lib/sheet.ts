@@ -1,7 +1,7 @@
 import { firstConversionSale, CONVERSION_RULE_VERSION, isWonStage } from "./conversion";
 import { resolveMomenceHost } from "./momence-host";
 import { MOMENCE_HOSTS } from "./momence-host";
-import { associateStudioMap, STUDIOS, canonicalStageLabel, isKnownStudio, isWebsiteSource, resolveStudio, stageGroup, studioFromLocations } from "./scope";
+import { associateStudioMap, cityOf, STUDIOS, canonicalStageLabel, isKnownStudio, isWebsiteSource, resolveStudio, stageGroup, studioFromLocations } from "./scope";
 import type { Lead } from "./types";
 
 const SHEET_ID =
@@ -231,6 +231,7 @@ export function normalise(rows: string[][]): { leads: Lead[]; headers: string[] 
       stageName: canonicalStageLabel(cleanStr(get(row, I.stage)), stageLabels),
       stageGroup: stageGroup(cleanStr(get(row, I.stage))),
       studio: "",
+      city: "",
       website: isWebsiteSource(cleanStr(get(row, I.sourceName))),
       rawCreatedAt: createdAt,
       associate: cleanStr(get(row, I.associate)) || "Unassigned",
@@ -474,6 +475,7 @@ async function doFetch() {
     enrichmentError = "Sales enrichment unavailable; conversion is unverified. Retry sync to verify conversion.";
   }
 
+  for (const l of leads) l.city = cityOf(l.studio, l.hostId);
   cache.leads = leads;
   cache.headers = headers;
   cache.syncedAt = new Date().toISOString();
