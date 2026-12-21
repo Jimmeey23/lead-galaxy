@@ -1,6 +1,10 @@
 import { inspectLeadPatterns, type PatternFinding } from "./intelligence-patterns";
 import type { Lead } from "./types";
-import { dayDiff } from "./sheet";
+/** Whole days from a to b (ISO dates). Local copy: importing sheet.ts here would pull server-only code into the browser bundle. */
+const dayDiff = (a: string, b: string) => {
+  const da = Date.parse(a + "T00:00:00Z"), db = Date.parse(b + "T00:00:00Z");
+  return Number.isNaN(da) || Number.isNaN(db) ? 0 : Math.round((db - da) / 86400000);
+};
 import { DEFAULT_CADENCE, type CadenceConfig } from "./cadence-config";
 
 /* AI Cadence rules (configurable in Settings): FU1 within N days of creation, FU2-4 relative to the previous follow-up. */
