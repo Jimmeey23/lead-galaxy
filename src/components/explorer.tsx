@@ -135,7 +135,7 @@ function InlineFU({ lead }: { lead: Lead }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hover, setHover] = useState<{index:number;left:number;top:number} | null>(null);
-  const { bumpRefresh } = useApp();
+  const { resyncAfterEdit } = useApp();
   const startEdit = (index: number) => {
     setOpenIdx(index); setHover(null); setError(null);
     setDraftDate(lead.followUps[index]?.date ?? "");
@@ -155,7 +155,7 @@ function InlineFU({ lead }: { lead: Lead }) {
       });
       const result = await response.json();
       if (!response.ok || !result.ok || !result.momence?.ok) throw new Error(result.error || result.momence?.message || "Follow-up was not saved. Please retry.");
-      bumpRefresh();
+      resyncAfterEdit();
       if (result.sheet && !result.sheet.ok) setError(`Saved to Momence. ${result.sheet.message}`);
       else setOpenIdx(null);
     } catch (failure) { setError(failure instanceof Error ? failure.message : "Follow-up could not be saved."); }
@@ -190,7 +190,7 @@ function InlineFU({ lead }: { lead: Lead }) {
 }
 
 export function LeadExplorer() {
-  const { filters, refreshKey, bumpRefresh } = useApp();
+  const { filters, refreshKey, bumpRefresh, resyncAfterEdit } = useApp();
   const { cumulative } = useCadenceConfig();
   setClientCadence(cumulative);
   const [page, setPage] = useState(1);
@@ -447,9 +447,9 @@ export function LeadExplorer() {
         </Card>
       )}
 
-      <LeadDrawer lead={detail} onClose={() => setDetail(null)} onSaved={bumpRefresh} />
+      <LeadDrawer lead={(detail && rows.find((r) => r.id === detail.id)) || detail} onClose={() => setDetail(null)} onSaved={resyncAfterEdit} />
       <BulkDeleteDrawer open={deleteOpen} ids={selected} onClose={() => setDeleteOpen(false)} onDone={(gone) => { setSelected((s) => s.filter((id) => !gone.includes(id))); bumpRefresh(); }} />
-      <BulkEditDrawer open={bulkOpen} ids={selected} onClose={() => setBulkOpen(false)} onDone={() => { setSelected([]); bumpRefresh(); }} />
+      <BulkEditDrawer open={bulkOpen} ids={selected} onClose={() => setBulkOpen(false)} onDone={() => { setSelected([]); resyncAfterEdit(); }} />
     </div>
   );
 }

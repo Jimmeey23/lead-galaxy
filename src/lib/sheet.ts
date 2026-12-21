@@ -1,7 +1,7 @@
 import { firstConversionSale, CONVERSION_RULE_VERSION, isWonStage } from "./conversion";
 import { resolveMomenceHost } from "./momence-host";
 import { MOMENCE_HOSTS } from "./momence-host";
-import { associateStudioMap, cityOf, STUDIOS, canonicalStageLabel, isKnownStudio, isWebsiteSource, resolveStudio, stageGroup, studioFromLocations } from "./scope";
+import { associateStudioMap, cityOf, studioFromCenter, STUDIOS, canonicalStageLabel, isKnownStudio, isWebsiteSource, resolveStudio, stageGroup, studioFromLocations } from "./scope";
 import type { Lead } from "./types";
 
 const SHEET_ID =
@@ -520,6 +520,11 @@ export function patchLead(id: string, patch: Partial<Lead>) {
   const l = cache.leads.find((x) => x.id === id);
   if (l) {
     Object.assign(l, patch);
+    if ("center" in patch) {
+      const studio = studioFromCenter(l.center);
+      if (studio) l.studio = studio;
+      l.city = cityOf(l.studio, l.hostId);
+    }
     l.won = isWonStage(l.stageName);
     l.stageGroup = stageGroup(l.stageName);
     if (l.won) l.status = "Won";

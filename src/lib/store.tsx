@@ -61,6 +61,8 @@ type Ctx = {
   setAutoRefresh: (n: number) => void;
   refreshKey: number;
   bumpRefresh: () => void;
+  /** After an edit: refresh now (server cache already patched), then force a full resync from Momence + sheet and refresh again. */
+  resyncAfterEdit: () => void;
 };
 
 const AppCtx = createContext<Ctx | null>(null);
@@ -152,6 +154,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setAutoRefresh,
       refreshKey,
       bumpRefresh: () => setRefreshKey((k) => k + 1),
+      resyncAfterEdit: () => {
+        setRefreshKey((k) => k + 1);
+        fetch(new URL("/api/sync", window.location.origin).href, { method: "POST" })
+          .catch(() => {})
+          .finally(() => setRefreshKey((k) => k + 1));
+      },
     }),
     [filters, theme, savedViews, autoRefresh, refreshKey, setTheme, setAutoRefresh],
   );
