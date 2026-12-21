@@ -15,7 +15,7 @@ export type MomenceDetail = {
   followUps: { date: string | null; comment: string }[];
 };
 
-const g = globalThis as unknown as { __momDetails?: Map<string, MomenceDetail>; __momBackfill?: Promise<void> | null };
+const g = globalThis as unknown as { __momDetails?: Map<string, MomenceDetail>; __momBackfill?: Promise<BackfillResult> | null };
 const details: Map<string, MomenceDetail> = (g.__momDetails ??= new Map());
 
 const CONCURRENCY = 6;
@@ -94,27 +94,36 @@ const daysAgo = (n: number) => new Date(Date.now() + 330 * 60_000 - n * 86_400_0
  * Fetches missing details for Momence-only leads, applies them via `apply`, then appends those leads to
  * the sheet. One run at a time; safe to call on every sync.
  */
-export function backfillMomenceOnly(getLeads: () => Lead[], apply: (changed: Lead[]) => void): Promise<void> {
+export type BackfillResult = { fetched: number; remaining: number; appended: number; error?: string };
+
+export function backfillMomenceOnly(getLeads: () => Lead[], apply: (changed: Lead[]) => void, budgetMs = Infinity): Promise<BackfillResult> {
   if (g.__momBackfill) return g.__momBackfill;
-  if (!momenceConfigured()) return Promise.resolve();
-  const run = async () => {
+  if (!momenceConfigured()) return Promise.resolve({ fetched: 0, remaining: 0, appended: 0, error: "Momence login not configured" });
+  const until = Date.now() + budgetMs;
+  const run = async (): Promise<BackfillResult> => {
     const todo = getLeads().filter((l) => l.inSheet === false && /^\d+$/.test(l.id) && !details.has(l.id));
-    for (let i = 0; i < todo.length; i += CONCURRENCY * 10) {
+    let fetched = 0, tried = 0;
+    for (let i = 0; i < todo.length && Date.now() < until; i += CONCURRENCY * 10) {
       const chunk = todo.slice(i, i + CONCURRENCY * 10);
       const got: Lead[] = [];
-      for (let k = 0; k < chunk.length; k += CONCURRENCY) {
-        await Promise.all(chunk.slice(k, k + CONCURRENCY).map(async (l) => {
-          try { const d = await fetchDetail(l.hostId, l.id); if (d) { details.set(l.id, d); got.push(l); } } catch { /* retried next sync */ }
+      for (let k = 0; k < chunk.length && Date.now() < until; k += CONCURRENCY) {
+        const part = chunk.slice(k, k + CONCURRENCY);
+        tried += part.length;
+        await Promise.all(part.map(async (l) => {
+          try { const d = await fetchDetail(l.hostId, l.id); if (d) { details.set(l.id, d); got.push(l); } } catch { /* retried next run */ }
         }));
       }
+      fetched += got.length;
       // Apply to the live lead objects (the list may have been replaced by a newer sync meanwhile).
       const live = new Map(getLeads().map((l) => [l.id, l]));
       apply(got.map((l) => live.get(l.id)).filter((l): l is Lead => !!l));
     }
     const cutoff = daysAgo(APPEND_GRACE_DAYS);
     const toAppend = getLeads().filter((l) => l.inSheet === false && details.has(l.id) && l.createdAt && l.createdAt <= cutoff);
-    if (toAppend.length) await appendLeadsToSheet(toAppend);
+    const ap = toAppend.length ? await appendLeadsToSheet(toAppend) : { appended: 0 };
+    return { fetched, remaining: todo.length - tried, appended: ap.appended, error: ap.error };
   };
-  g.__momBackfill = run().catch(() => {}).finally(() => { g.__momBackfill = null; });
-  return g.__momBackfill;
+  const job = run().catch((e: Error) => ({ fetched: 0, remaining: -1, appended: 0, error: e.message })).finally(() => { g.__momBackfill = null; });
+  g.__momBackfill = job;
+  return job;
 }

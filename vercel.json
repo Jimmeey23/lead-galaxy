@@ -1,0 +1,3 @@
+{
+  "crons": [{ "path": "/api/backfill", "schedule": "30 2 * * *" }]
+}

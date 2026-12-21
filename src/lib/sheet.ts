@@ -497,15 +497,19 @@ function applyStubDetail(l: Lead, applyDetail: (l: Lead) => boolean) {
   l.city = cityOf(l.studio, l.hostId);
 }
 
-/** Fetches Momence details for Momence-only leads in the background, then appends them to the sheet. */
-async function startBackfill() {
+/** Fetches Momence details for Momence-only leads, applies them, then appends those leads to the sheet. */
+export async function runBackfill(budgetMs = Infinity) {
   const md = await import("./momence-details");
-  const job = md.backfillMomenceOnly(() => cache.leads, (changed) => {
+  return md.backfillMomenceOnly(() => cache.leads, (changed) => {
     for (const l of changed) applyStubDetail(l, md.applyDetail);
     if (changed.length) cache.version++;
-  });
+  }, budgetMs);
+}
+
+async function startBackfill() {
+  const job = runBackfill(240_000);
   try {
-    // Keep the serverless function alive until the job finishes.
+    // Keep the serverless function alive until the job finishes (best effort; /api/backfill is the reliable path).
     const { after } = await import("next/server");
     after(() => job);
   } catch { /* outside a request: the promise simply runs */ }
