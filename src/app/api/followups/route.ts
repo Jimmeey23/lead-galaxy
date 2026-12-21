@@ -1,3 +1,4 @@
+import { rememberEdit } from "@/lib/momence-details";
 import { resolveMomenceHost } from "@/lib/momence-host";
 import { momenceFetch, momenceConfigured } from "@/lib/momence-auth";
 import { NextResponse } from "next/server";
@@ -83,6 +84,7 @@ export async function PUT(req: Request) {
   if (!momence?.ok) return NextResponse.json({ok:false,error:momence?.message || "Momence update failed",momence},{status:502});
   const recorded = newFu.filter((followup) => followup.date || followup.comment);
   const dates = newFu.flatMap((followup) => followup.date ? [followup.date] : []).sort();
+  rememberEdit(id, { followUps: newFu });
   patchLead(id, {followUps:newFu,followUpCount:recorded.length,firstFollowUp:dates[0] ?? null,
     daysToFirstFollowUp:lead.createdAt && dates[0] ? Math.round((Date.parse(dates[0])-Date.parse(lead.createdAt))/86400000) : null});
   const h = followUpHeaders(index);

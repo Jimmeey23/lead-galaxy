@@ -1,3 +1,4 @@
+import { rememberEdit } from "@/lib/momence-details";
 import { resolveMomenceHost, MOMENCE_HOSTS } from "@/lib/momence-host";
 import { momenceFetch, momenceConfigured } from "@/lib/momence-auth";
 import { NextResponse } from "next/server";
@@ -141,7 +142,7 @@ export async function PUT(req: Request) {
     }
     const r = await pushOne(lead, u.patch);
     // Momence is the source of truth: only reflect the edit locally once Momence accepted it.
-    if (r.ok) patchLead(u.id, u.patch as unknown as Partial<Lead>);
+    if (r.ok) { patchLead(u.id, u.patch as unknown as Partial<Lead>); rememberEdit(u.id, u.patch as unknown as Partial<Lead>); }
     results.push(r);
   }
   // Mirror Momence-accepted edits to the PM leads sheet (one batch write).

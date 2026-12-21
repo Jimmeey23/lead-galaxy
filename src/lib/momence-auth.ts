@@ -135,6 +135,11 @@ export async function momenceFetch(url: string, init: RequestInit = {}) {
   const response = await send(cookies);
   const redirectedToLogin = response.status >= 300 && response.status < 400 && /login|auth|sign-in/i.test(response.headers.get("location") ?? "");
   if (response.status !== 401 && response.status !== 403 && !redirectedToLogin) return response;
+  // A 403 about the record itself (e.g. "customerLeadId does not belong to host") is not an expired session.
+  if (response.status === 403) {
+    const body = await response.clone().text().catch(() => "");
+    if (/does not belong|not found|not allowed for this/i.test(body)) return response;
+  }
   await response.body?.cancel();
   return send(await renewCookies(cookies));
 }

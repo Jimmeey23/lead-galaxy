@@ -475,6 +475,9 @@ async function doFetch() {
     enrichmentError = "Sales enrichment unavailable; conversion is unverified. Retry sync to verify conversion.";
   }
 
+  // Momence-only leads: Center/Associate etc. come from cached Momence lead details (see momence-details.ts).
+  const md = await import("./momence-details");
+  for (const l of leads) if (l.inSheet === false) applyStubDetail(l, md.applyDetail);
   for (const l of leads) l.city = cityOf(l.studio, l.hostId);
   cache.leads = leads;
   cache.headers = headers;
@@ -483,6 +486,29 @@ async function doFetch() {
   cache.crossSheet = crossSheetMeta;
   cache.momence = momence;
   cache.version++;
+  startBackfill().catch(() => {});
+}
+
+function applyStubDetail(l: Lead, applyDetail: (l: Lead) => boolean) {
+  if (applyDetail(l)) {
+    const studio = studioFromCenter(l.center);
+    if (studio) l.studio = studio;
+  }
+  l.city = cityOf(l.studio, l.hostId);
+}
+
+/** Fetches Momence details for Momence-only leads in the background, then appends them to the sheet. */
+async function startBackfill() {
+  const md = await import("./momence-details");
+  const job = md.backfillMomenceOnly(() => cache.leads, (changed) => {
+    for (const l of changed) applyStubDetail(l, md.applyDetail);
+    if (changed.length) cache.version++;
+  });
+  try {
+    // Keep the serverless function alive until the job finishes.
+    const { after } = await import("next/server");
+    after(() => job);
+  } catch { /* outside a request: the promise simply runs */ }
 }
 
 let forceNext = false;

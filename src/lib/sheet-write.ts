@@ -140,6 +140,46 @@ export async function writeLeadsToSheet(updates: { id: string; values: Record<st
   }
 }
 
+/** Sheet row values for a lead, keyed by header (lower case). */
+function leadRow(l: Lead): Record<string, string> {
+  const r: Record<string, string> = {
+    id: l.id, "full name": l.fullName, "phone number": l.phone, email: l.email, "created at": l.createdAt ?? "",
+    "source id": l.sourceId, "source name": l.sourceName, "member id": l.memberId, "stage name": l.stageName,
+    associate: l.associate === "Unassigned" ? "" : l.associate, remarks: l.remarks,
+    center: l.center === "Unassigned" ? "" : l.center, "class type": l.classType === "Unknown" ? "" : l.classType,
+    "host id": l.hostId, channel: l.channel === "Unknown" ? "" : l.channel,
+    "utm source": l.utmSource, "utm medium": l.utmMedium, "utm campaign": l.utmCampaign, "utm term": l.utmTerm, "utm content": l.utmContent,
+  };
+  l.followUps.forEach((f, i) => { const h = followUpHeaders(i); r[h.date.toLowerCase()] = f.date ?? ""; r[h.comment.toLowerCase()] = f.comment; });
+  return r;
+}
+
+/** Appends leads whose ID is not yet in the sheet. Re-checks the ID column first, so it never duplicates. */
+export async function appendLeadsToSheet(leads: Lead[]): Promise<{ appended: number; error?: string }> {
+  const c = creds();
+  if (!c || !leads.length) return { appended: 0 };
+  try {
+    const token = await accessToken(c);
+    const tab = quote(await tabTitle(token));
+    const hdr = await api<{ values?: string[][] }>(token, `/values/${encodeURIComponent(`${tab}!1:1`)}`);
+    const headers = (hdr.values?.[0] ?? []).map((h) => h.trim().toLowerCase());
+    const idCol = headers.indexOf("id");
+    if (idCol < 0) throw new Error("ID column not found in the leads sheet");
+    const L = colLetter(idCol);
+    const ids = await api<{ values?: string[][] }>(token, `/values/${encodeURIComponent(`${tab}!${L}:${L}`)}?majorDimension=COLUMNS`);
+    const have = new Set((ids.values?.[0] ?? []).map((v) => v.trim()));
+    const fresh = [...new Map(leads.filter((l) => !have.has(l.id)).map((l) => [l.id, l])).values()]
+      .sort((a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? ""));
+    for (let i = 0; i < fresh.length; i += 500) {
+      const values = fresh.slice(i, i + 500).map((l) => { const r = leadRow(l); return headers.map((h) => r[h] ?? ""); });
+      await api(token, `/values/${encodeURIComponent(`${tab}!A1`)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, { method: "POST", body: JSON.stringify({ values }) });
+    }
+    return { appended: fresh.length };
+  } catch (e) {
+    return { appended: 0, error: (e as Error).message };
+  }
+}
+
 /** Maps an edit patch (Lead field → value) to sheet header → value. */
 export function patchToSheetValues(patch: Record<string, string>): Record<string, string> {
   const out: Record<string, string> = {};
