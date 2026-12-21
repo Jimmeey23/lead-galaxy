@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { getLeads, patchLead, removeLeads } from "@/lib/sheet";
 import { forgetMomenceLeads } from "@/lib/momence-api";
 import { checkAdminKey } from "@/lib/admin-key";
+import { writeLeadsToSheet, patchToSheetValues, sheetWriteConfigured } from "@/lib/sheet-write";
 import type { Lead } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -113,6 +114,7 @@ async function pushOne(lead: Lead, patch: Record<string, string>) {
 export async function GET() {
   return NextResponse.json({
     configured: momenceConfigured(),
+    sheetWriteConfigured: sheetWriteConfigured(),
     hostId: MOMENCE_HOSTS.mumbai,
     hosts: MOMENCE_HOSTS,
     editableFields: EDITABLE.map((e) => e.label),
@@ -141,6 +143,14 @@ export async function PUT(req: Request) {
     // Momence is the source of truth: only reflect the edit locally once Momence accepted it.
     if (r.ok) patchLead(u.id, u.patch as unknown as Partial<Lead>);
     results.push(r);
+  }
+  // Mirror Momence-accepted edits to the PM leads sheet (one batch write).
+  const accepted = new Set(results.filter((r) => r.ok).map((r) => r.id));
+  const sheet = await writeLeadsToSheet(body.updates.slice(0, 500).filter((u) => accepted.has(u.id)).map((u) => ({ id: u.id, values: patchToSheetValues(u.patch) })));
+  const sheetById = new Map(sheet.map((s) => [s.id, s]));
+  for (const r of results) {
+    const s = sheetById.get(r.id);
+    if (s) Object.assign(r, { sheetOk: s.ok, message: `${r.message} · ${s.message}` });
   }
   return NextResponse.json({
     results,

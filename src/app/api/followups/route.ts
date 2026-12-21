@@ -3,6 +3,7 @@ import { momenceFetch, momenceConfigured } from "@/lib/momence-auth";
 import { NextResponse } from "next/server";
 import { getLeads, patchLead } from "@/lib/sheet";
 import { cleanDate } from "@/lib/sheet";
+import { writeLeadsToSheet, followUpHeaders } from "@/lib/sheet-write";
 
 export const dynamic = "force-dynamic";
 
@@ -84,5 +85,7 @@ export async function PUT(req: Request) {
   const dates = newFu.flatMap((followup) => followup.date ? [followup.date] : []).sort();
   patchLead(id, {followUps:newFu,followUpCount:recorded.length,firstFollowUp:dates[0] ?? null,
     daysToFirstFollowUp:lead.createdAt && dates[0] ? Math.round((Date.parse(dates[0])-Date.parse(lead.createdAt))/86400000) : null});
-  return NextResponse.json({ ok: true, lead, momence });
+  const h = followUpHeaders(index);
+  const [sheet] = await writeLeadsToSheet([{ id, values: { [h.date]: cleanD ?? "", [h.comment]: newFu[index].comment } }]);
+  return NextResponse.json({ ok: true, lead, momence, sheet });
 }

@@ -154,7 +154,9 @@ function InlineFU({ lead }: { lead: Lead }) {
       });
       const result = await response.json();
       if (!response.ok || !result.ok || !result.momence?.ok) throw new Error(result.error || result.momence?.message || "Follow-up was not saved. Please retry.");
-      bumpRefresh(); setOpenIdx(null);
+      bumpRefresh();
+      if (result.sheet && !result.sheet.ok) setError(`Saved to Momence. ${result.sheet.message}`);
+      else setOpenIdx(null);
     } catch (failure) { setError(failure instanceof Error ? failure.message : "Follow-up could not be saved."); }
     finally { setSaving(false); }
   };
