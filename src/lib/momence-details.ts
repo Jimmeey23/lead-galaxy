@@ -5,7 +5,7 @@
  * leads are then appended to the sheet so the sheet becomes complete (and later edits can be written).
  */
 import { momenceFetch, momenceConfigured } from "./momence-auth";
-import { appendLeadsToSheet } from "./sheet-write";
+import { appendLeadsToSheet, writeLeadsToSheet } from "./sheet-write";
 import { cleanDate } from "./sheet";
 import type { Lead } from "./types";
 
@@ -20,7 +20,11 @@ const details: Map<string, MomenceDetail> = (g.__momDetails ??= new Map());
 
 const CONCURRENCY = 6;
 /** "barre-57" → "Barre 57" (form submissions store slugs; the sheet uses labels). */
-const unslug = (v: string) => (/^[a-z0-9]+(-[a-z0-9]+)+$/.test(v) ? v.split("-").map((w) => w[0].toUpperCase() + w.slice(1)).join(" ") : v);
+const unslug = (v: string) => {
+  if (/^[a-z0-9]+(-[a-z0-9]+)+$/.test(v)) return v.split("-").map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
+  if (/^[a-z]+([A-Z0-9][a-z0-9]*)+$/.test(v)) return v.replace(/([A-Z0-9])/g, " $1").replace(/^./, (c) => c.toUpperCase());
+  return v;
+};
 /** Leads newer than this are left to the existing sheet feed before we append them ourselves. */
 const APPEND_GRACE_DAYS = 2;
 
@@ -94,14 +98,23 @@ const daysAgo = (n: number) => new Date(Date.now() + 330 * 60_000 - n * 86_400_0
  * Fetches missing details for Momence-only leads, applies them via `apply`, then appends those leads to
  * the sheet. One run at a time; safe to call on every sync.
  */
-export type BackfillResult = { fetched: number; remaining: number; appended: number; error?: string };
+export type BackfillResult = { fetched: number; remaining: number; appended: number; sheetCellsFilled?: number; error?: string };
 
-export function backfillMomenceOnly(getLeads: () => Lead[], apply: (changed: Lead[]) => void, budgetMs = Infinity): Promise<BackfillResult> {
+const blank = (v: string, none: string) => !v || v === none;
+/** Sheet leads missing Center or Associate: Momence may have them (the sheet feed is not always complete). */
+const sheetGap = (l: Lead) => l.inSheet !== false && (blank(l.center, "Unassigned") || blank(l.associate, "Unassigned"));
+const checkedGaps = ((globalThis as unknown as { __momGapChecked?: Set<string> }).__momGapChecked ??= new Set());
+
+export function backfillMomenceOnly(getLeads: () => Lead[], apply: (changed: Lead[]) => void, budgetMs = Infinity, includeSheetGaps = false): Promise<BackfillResult> {
   if (g.__momBackfill) return g.__momBackfill;
   if (!momenceConfigured()) return Promise.resolve({ fetched: 0, remaining: 0, appended: 0, error: "Momence login not configured" });
   const until = Date.now() + budgetMs;
   const run = async (): Promise<BackfillResult> => {
-    const todo = getLeads().filter((l) => l.inSheet === false && /^\d+$/.test(l.id) && !details.has(l.id));
+    const all = getLeads();
+    const gaps = includeSheetGaps ? all.filter((l) => sheetGap(l) && /^\d+$/.test(l.id) && !checkedGaps.has(l.id)) : [];
+    // Remember what each gap lead looked like before Momence filled it, to write only the filled cells.
+    const before = new Map(gaps.map((l) => [l.id, { center: l.center, associate: l.associate, classType: l.classType }]));
+    const todo = [...all.filter((l) => l.inSheet === false && /^\d+$/.test(l.id) && !details.has(l.id)), ...gaps];
     let fetched = 0, tried = 0;
     for (let i = 0; i < todo.length && Date.now() < until; i += CONCURRENCY * 10) {
       const chunk = todo.slice(i, i + CONCURRENCY * 10);
@@ -110,7 +123,11 @@ export function backfillMomenceOnly(getLeads: () => Lead[], apply: (changed: Lea
         const part = chunk.slice(k, k + CONCURRENCY);
         tried += part.length;
         await Promise.all(part.map(async (l) => {
-          try { const d = await fetchDetail(l.hostId, l.id); if (d) { details.set(l.id, d); got.push(l); } } catch { /* retried next run */ }
+          try {
+            const d = await fetchDetail(l.hostId, l.id);
+            if (before.has(l.id)) checkedGaps.add(l.id);
+            if (d) { details.set(l.id, d); got.push(l); }
+          } catch { /* retried next run */ }
         }));
       }
       fetched += got.length;
@@ -121,7 +138,19 @@ export function backfillMomenceOnly(getLeads: () => Lead[], apply: (changed: Lea
     const cutoff = daysAgo(APPEND_GRACE_DAYS);
     const toAppend = getLeads().filter((l) => l.inSheet === false && details.has(l.id) && l.createdAt && l.createdAt <= cutoff);
     const ap = toAppend.length ? await appendLeadsToSheet(toAppend) : { appended: 0 };
-    return { fetched, remaining: todo.length - tried, appended: ap.appended, error: ap.error };
+    // Fill blank Center/Associate/Class Type cells in existing sheet rows with what Momence has.
+    const live = new Map(getLeads().map((l) => [l.id, l]));
+    const fills = [...before].flatMap(([id, b]) => {
+      const l = live.get(id);
+      if (!l) return [];
+      const v: Record<string, string> = {};
+      if (blank(b.center, "Unassigned") && !blank(l.center, "Unassigned")) v["Center"] = l.center;
+      if (blank(b.associate, "Unassigned") && !blank(l.associate, "Unassigned")) v["Associate"] = l.associate;
+      if (blank(b.classType, "Unknown") && !blank(l.classType, "Unknown")) v["Class Type"] = l.classType;
+      return Object.keys(v).length ? [{ id, values: v }] : [];
+    });
+    const filled = fills.length ? (await writeLeadsToSheet(fills)).filter((r) => r.ok).length : 0;
+    return { fetched, remaining: todo.length - tried, appended: ap.appended, sheetCellsFilled: filled, error: ap.error };
   };
   const job = run().catch((e: Error) => ({ fetched: 0, remaining: -1, appended: 0, error: e.message })).finally(() => { g.__momBackfill = null; });
   g.__momBackfill = job;

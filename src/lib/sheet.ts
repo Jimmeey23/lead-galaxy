@@ -477,7 +477,7 @@ async function doFetch() {
 
   // Momence-only leads: Center/Associate etc. come from cached Momence lead details (see momence-details.ts).
   const md = await import("./momence-details");
-  for (const l of leads) if (l.inSheet === false) applyStubDetail(l, md.applyDetail);
+  for (const l of leads) applyStubDetail(l, md.applyDetail);
   for (const l of leads) l.city = cityOf(l.studio, l.hostId);
   cache.leads = leads;
   cache.headers = headers;
@@ -498,12 +498,12 @@ function applyStubDetail(l: Lead, applyDetail: (l: Lead) => boolean) {
 }
 
 /** Fetches Momence details for Momence-only leads, applies them, then appends those leads to the sheet. */
-export async function runBackfill(budgetMs = Infinity) {
+export async function runBackfill(budgetMs = Infinity, includeSheetGaps = false) {
   const md = await import("./momence-details");
   return md.backfillMomenceOnly(() => cache.leads, (changed) => {
     for (const l of changed) applyStubDetail(l, md.applyDetail);
     if (changed.length) cache.version++;
-  }, budgetMs);
+  }, budgetMs, includeSheetGaps);
 }
 
 async function startBackfill() {
